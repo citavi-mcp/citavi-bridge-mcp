@@ -1,0 +1,34 @@
+[
+  {
+    "sourceVersion": "9.2",
+    "sourcePath": "scripts/analyze_duplicates.py",
+    "sourceSha256": "6eceeafc517c2b174c9bcc808e99fe4e7a5bcbf7677caa441139639dd49c0f99",
+    "targetPath": "src/citavi_bridge_mcp/vendor/analyze_duplicates.py",
+    "targetSha256": "6eceeafc517c2b174c9bcc808e99fe4e7a5bcbf7677caa441139639dd49c0f99",
+    "change": "unveraendert"
+  },
+  {
+    "sourceVersion": "9.2",
+    "sourcePath": "scripts/plan_word_chapters.py",
+    "sourceSha256": "0aa7e0db7babaf0a02fed70c2af8a9b56dd4308c9e4ccb21f8707c7497dabf14",
+    "targetPath": "src/citavi_bridge_mcp/vendor/plan_word_chapters.py",
+    "targetSha256": "ee0f4dbd9a4a0f59736c0143f3d0bafd072126831dafea5d5638bb156483ae54",
+    "change": "Paketrelativer Import plus Bytes-Einstieg; bestehender Pfadeinstieg delegiert ohne Aenderung der Planungslogik."
+  },
+  {
+    "sourceVersion": "9.2",
+    "sourcePath": "tests/test_duplicates.py",
+    "sourceSha256": "941d7e786f01451cf22e93e9298657e39408ff3c187e7b3c5a84aff8d7410798",
+    "targetPath": "tests/test_vendor_duplicates.py",
+    "targetSha256": "39e86b482ca935f7c439a77192e7ce48d53432c641fbf89a1be427172e175967",
+    "change": "nur Modulimport"
+  },
+  {
+    "sourceVersion": "9.2",
+    "sourcePath": "tests/test_word_chapters.py",
+    "sourceSha256": "240828cc1d8eca0d2d1d8cfbd10f09167886f104dd32f37ffdb0f8e58be23a90",
+    "targetPath": "tests/test_vendor_word_chapters.py",
+    "targetSha256": "935d1475ddfdb9a4415c6ce208c0efd1ed95edd85b3f3c46f0919b7d0dd98899",
+    "change": "nur Modulimport/Suchpfad"
+  }
+]

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="title description">
+  <title id="title">Citavi Bridge</title>
+  <desc id="description">Citavi mit deinem KI-Assistenten verbinden</desc>
+  <defs>
+    <radialGradient id="light" cx="50%" cy="0%" r="90%">
+      <stop stop-color="#164760"/>
+      <stop offset="1" stop-color="#0b253d"/>
+    </radialGradient>
+    <g id="arches" fill="none" stroke="#6ee0cd" stroke-width="2">
+      <circle r="224"/><circle r="244"/><circle r="264"/><circle r="284"/>
+      <circle r="304"/><circle r="324"/><circle r="344"/><circle r="364"/>
+      <circle r="384"/><circle r="404"/><circle r="424"/><circle r="444"/>
+      <circle r="464"/><circle r="484"/><circle r="504"/><circle r="524"/>
+    </g>
+  </defs>
+  <rect width="1280" height="640" fill="url(#light)"/>
+  <g opacity=".12">
+    <use href="#arches" x="-141" y="683"/>
+    <use href="#arches" x="1421" y="683"/>
+  </g>
+  <g transform="translate(640 192) scale(4) translate(-50 -54)">
+    <g fill="none" stroke="#6ee0cd" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M30 65V42H70V65 M36 65A14 16 0 0 1 64 65 M26 66H36 M64 66H74"/>
+  </g>
+  </g>
+  <g text-anchor="middle" font-family="Segoe UI, Arial, sans-serif">
+    <text x="640" y="380" fill="#ffffff" font-weight="700" font-size="100" letter-spacing="-3">Citavi Bridge</text>
+    <text x="640" y="457" fill="#cff5ef" font-size="37">Citavi mit deinem KI-Assistenten verbinden</text>
+  </g>
+</svg>

@@ -1,0 +1,65 @@
+# Frühere Versionen
+
+Die folgenden Hinweise dokumentieren frühere Versionen. Für die aktuelle Installation siehe die [Startseite](../README.md).
+
+## Änderungen in v0.9.0
+
+### Vergleich und Speichern
+
+Die Brücke vergleicht die Zuordnungszeilen eines Citavi-Exports anhand der ersten ID. Die Reihenfolge **innerhalb** einer Zeile bleibt verbindlich, etwa bei mehreren Autorinnen und Autoren. Hätte allein die Exportreihenfolge den Vergleich abgebrochen, meldet der vollständig geprüfte Plan `plan-target-verified-save-required`. Dann `save_project` mit demselben Plan-Hash aufrufen. Der neue Status ist keine Speicherbestätigung. Eine unvollständige Prüfung, fremde Änderungen und ungeklärte frühere Versuche bleiben gesperrt.
+
+### Personen und Anhänge
+
+- Mit `prepare_create_person(first_name, last_name)` eine einzelne Person planen. Nach Apply und Save die `created_person_id` für die gewünschte Rolle verwenden. Gleiche Namen werden abgewiesen. `undo-persons` prüft den ursprünglichen Beleg und schützt veränderte oder inzwischen verknüpfte Personen.
+- Mit `prepare_attach_epub(reference_type, existing_id, epub_path, epub_sha256, notes)` ein EPUB aus dem Importordner an einen vorhandenen Titel anhängen. Die Notiz ist optional. Die Prüfung umfasst die ZIP-Struktur, die EPUB-Kennung und die Paketdateien. ZIP64 wird nicht unterstützt.
+- Die Brücke übergibt PDF und EPUB unter dem ursprünglichen Dateinamen an Citavi. Bei lokalen Namenskollisionen bleibt eine vorhandene Datei geschützt. `data.attachment` enthält `source_bytes`, `citavi_bytes` und `size_warning`. Bei mindestens 20 % Abweichung oder fehlender Messung erscheint ein Hinweis. Gemessen wird im lokalen SDK-Cache direkt nach dem Upload. Spätere Änderungen in der Cloud und die Bildauflösung lassen sich daraus nicht ablesen.
+
+### Aufbewahrung
+
+Beim nächsten Start prüft die Brücke geschlossene Sitzungen desselben Projekts. Nach 48 Stunden entfernt sie nur erkannte XML-Exporte von Snapshots und Checkpoints einschließlich der Vorher- und Nachherstände beim Speichern. Die Frist gilt ab Sitzungsende und für jede einzelne Datei. Für 0.7.x und 0.8.x dient die letzte Änderung des geschlossenen Manifests als Zeitgrenze. Offene Aufträge, ungeklärte Versuche und aktuelle Planverweise verhindern das Aufräumen. Journale, Schreibpläne, Archive und Sicherheitsbelege bleiben erhalten. Wer einen Export dauerhaft braucht, kopiert ihn vor Ablauf der Frist aus dem Sitzungsordner.
+
+### Word lesen
+
+Die drei Word-Werkzeuge lesen auch eine einzeln per absolutem lokalem Pfad angegebene `.docx` außerhalb von `Inputs`. Die Dateigröße ist auf 128 MiB begrenzt. Netzwerkpfade, Verzeichnisumleitungen und Dateien im Brückenverzeichnis sind ausgeschlossen. Profile, Snapshots und Importdateien behalten ihre bisherigen Ordnergrenzen.
+
+## Änderungen in v0.8.0
+
+### Dokumententyp ändern
+
+`prepare_change_reference_type` plant den Wechsel am vorhandenen Titel. Die ID für Word bleibt erhalten. `prepare_change_reference_type_batch(items=[…])` bündelt bis zu 25 verschiedene Titel. Der Plan prüft die Personen-IDs, den bisherigen Typ, die zulässigen Elternwerke und die vorhandenen Beiträge. Elternwerke müssen bereits existieren. Einen Typwechsel des Elternwerks selbst bitte getrennt von einem abhängigen Beitrag planen.
+
+```json
+{
+  "reference_id": "11111111-1111-1111-1111-111111111111",
+  "expected_type": "BookEdited",
+  "target_type": "ContributionInLegalCommentary",
+  "parent_reference_id": "22222222-2222-2222-2222-222222222222",
+  "authors": ["33333333-3333-3333-3333-333333333333"],
+  "editors": []
+}
+```
+
+Ohne Angabe bleiben Elternwerk und Rollen erhalten. `parent_reference_id=""` löst das Elternwerk. Eine leere Liste leert die jeweilige Rolle. Die Reihenfolge der Personen zählt. Pro geänderter Rolle sind bis zu 100 Personen möglich. `data.type_changes[].hidden_fields` nennt vor dem Wechsel belegte Felder außerhalb der SDK-Kernfelder des Zieltyps. Die persönliche Feldanzeige in Citavi kann abweichen. Die Inhalte bleiben erhalten, sofern du sie nicht ausdrücklich änderst.
+
+`describe_write_schemas(operation="change-reference-type")` nennt alle elf Typpaare. Für zusätzliche Felder wie Datum, Nummer und Jahr verwende `prepare_composite_plan` mit einem Schritt `change-reference-type` und anschließend `apply-batch`. Nach Prüfung der Vorschau folgen ein Apply und ein Save. Für die Rücknahme verwende `undo-relations` oder beim kombinierten Plan `undo-composite`. Beim PDF-Import unterstützt `existing_id` alle 35 SDK-Typen. Für neue Titel gilt die kleinere Liste `new_reference_types`.
+
+### Feldänderungen und abgebrochene Pläne
+
+Beim Typwechsel kann Citavi den Änderungszeitpunkt und den Bearbeiter des bisherigen oder neuen Elternwerks aktualisieren. Die Brücke akzeptiert diese Metadaten beim Anhängen, Lösen und Zurücknehmen des Typwechsels. Änderungen an den Inhalten des Elternwerks führen weiterhin zum Abbruch.
+
+- Die Pakete erlauben insgesamt zehn Feldänderungen pro Plan, auch über mehrere Schritte verteilt. `CitationKey` erfordert einen eigenen Plan und die aktivierte Funktion in Citavi.
+- Beim Typwechsel muss `CitationKey` unverändert bleiben. Falls Citavi dabei automatisch einen neuen BibTeX-Schlüssel erzeugt, bricht die Prüfung ab. Vor einem weiteren Schreibversuch den tatsächlichen Stand mit `compare_write_state` prüfen.
+- Bei Änderungen von Werktitel oder Jahr prüft die Brücke auch die Beiträge. Ein geändertes Sortierdatum muss vor und nach der Änderung zum Elternwerk passen, auch bei ausgefülltem `Year`. Bei Kommentarbeiträgen hat ein eigenes `Date` Vorrang. Bei unerwarteten Änderungen nennt die Brücke die betroffenen Titel-IDs.
+- Nach dem Abbruch eines kombinierten Plans zeigt `data.composite_steps` den Status je Schritt. Bei `open` oder `failed-or-unknown` zuerst den Iststand und die Journale prüfen. Ein früherer Plan darf nicht automatisch wiederholt werden. `sdk_dirty=false` und `upload_outcome=none` belegen keine Speicherung. Beim Vergleich zeigen `modified_shown`, `modified_omitted` und `modified_truncated` eine gekürzte Liste an.
+- Für das Update die laufende Brückensitzung beenden und den MCP-Connector mit 0.9.0 neu starten. Bei `update_required` die bestehende Bindung über `setup_update` aktualisieren. Für das Add-on Citavi vor dem Austausch der DLL vollständig schließen und danach neu starten. Beim Makro genügt der Start der aktualisierten Makrodatei.
+
+## Änderungen in v0.7.2
+
+- Makro und Add-on prüfen beim Verbinden einen frischen, rein lesenden Statusauftrag. Erst nach Übernahme und gültiger Antwort erscheint `BEREIT`. Schlägt der Test fehl, bleibt die bisherige Aktivierung unverändert. Den Fehlercode findest du im Verbindungsordner unter `Logs` in der zugehörigen Datei mit der Endung `-stderr.log`.
+- `describe_write_schemas(operation="run_pdf_import_batch")` liefert die erlaubten Felder, ihre Typen, Bedingungen und ein Beispiel. Bei ungültigen Schlüsseln nennt der Batch den nullbasierten Index und die Feldnamen. Die Vorprüfung läuft für alle Einträge vor dem ersten Schreibvorgang. Danach speichert die Brücke jeden Eintrag einzeln.
+- `pdf_notes` ergänzt eine Anhangsnotiz. Den Plannamen vergibt der Batch selbst, daher gehört `name` nur zum Einzelaufruf. An vorhandene Hochschulschriften (`Thesis`) lässt sich mit `existing_id`, `pdf_path` und `pdf_sha256` ein PDF anhängen.
+- Bei Änderungen an Jahr oder Auflage prüft die Brücke automatisch nachgeführte Kurztitel und Sortierdaten der direkt zugehörigen Beiträge. Manuelle Kurztitel bleiben geschützt.
+
+## Änderungen in v0.7.0
+
+Die geprüften Funktionen von v0.6.11 bleiben erhalten. Kurztitel sind auf 100 UTF-16-Codeeinheiten begrenzt. Wenn ein Titel und eine beteiligte Person umbenannt wurden, die Personenverknüpfungen bei automatischem Kurztitel in einem separaten Plan ändern. Nach vollständiger, überprüfter Rücknahme eines Sammelplans behält ein gültiger Archivnachweis sein ursprüngliches Ablaufdatum.

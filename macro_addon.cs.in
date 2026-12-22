@@ -1,0 +1,51 @@
+// Generic portable connection bootstrap; generated machine paths are private.
+public static class CitaviPortableConnection {
+    static readonly string Connection={{CONNECTION}};
+    static readonly string Python={{PYTHON}};
+    static readonly string Bootstrap={{BOOTSTRAP}};
+    public static string Quote(string value) {
+        var result=new System.Text.StringBuilder("\"");int slashes=0;
+        foreach(char ch in value){if(ch=='\\'){slashes++;continue;}if(ch=='"'){result.Append('\\',slashes*2+1);result.Append('"');slashes=0;continue;}result.Append('\\',slashes);slashes=0;result.Append(ch);}
+        result.Append('\\',slashes*2);result.Append('"');return result.ToString();
+    }
+    static void Log(string path,string line){try{if(line!=null)System.IO.File.AppendAllText(path,line+System.Environment.NewLine,new System.Text.UTF8Encoding(false));}catch{}}
+    public static void Start(System.Windows.Forms.Form form,string token,string key,string session) {
+        string baseTitle=string.IsNullOrWhiteSpace(form.Text)?"Citavi-Bruecke":form.Text;
+        var view=(BridgeWindow)form.Tag;
+        view.RuntimeLabel="Python-Umgebung";
+        view.Connection("Verbinde …","Die Brücke prüft einen lesenden Statusauftrag.");
+        form.Text="Verbinde … - "+baseTitle;
+        var poll=new BridgeRequestPump(form);System.Diagnostics.Process child=null;
+        try {
+            System.Guid parsed;if(!System.Guid.TryParseExact(token,"N",out parsed))throw new System.Exception("Ungueltige Sitzung");
+            string pid=System.Diagnostics.Process.GetCurrentProcess().Id.ToString();
+            var document=new System.Xml.XmlDocument();document.XmlResolver=null;
+            using(var reader=System.Xml.XmlReader.Create(System.IO.Path.Combine(session,"manifest.xml"),new System.Xml.XmlReaderSettings{DtdProcessing=System.Xml.DtdProcessing.Prohibit,XmlResolver=null}))document.Load(reader);
+            var m=document.DocumentElement;
+            if(m.GetAttribute("session")!=token||m.GetAttribute("projectKey")!=key||m.GetAttribute("processId")!=pid||m.GetAttribute("state")!="open"||m.GetAttribute("implementationVersion")!={{BRIDGE_IMPL_VERSION}})throw new System.Exception("Sitzung nicht passend");
+            string launches=System.IO.Path.Combine(Connection,"Launches");System.IO.Directory.CreateDirectory(launches);
+            var launch=new System.Xml.XmlDocument();launch.LoadXml("<launch/>");
+            foreach(var pair in new[]{new[]{"session",token},new[]{"project_key",key},new[]{"process_id",pid}})launch.DocumentElement.SetAttribute(pair[0],pair[1]);
+            using(var file=new System.IO.FileStream(System.IO.Path.Combine(launches,token+".xml"),System.IO.FileMode.CreateNew))launch.Save(file);
+            string logs=System.IO.Path.Combine(Connection,"Logs");System.IO.Directory.CreateDirectory(logs);
+            var argv=new[]{"-B",Bootstrap,"--connection-dir",Connection,"--session",token,"--project-key",key,"--process-id",pid};
+            var start=new System.Diagnostics.ProcessStartInfo(Python,string.Join(" ",System.Linq.Enumerable.Select(argv,Quote))) {
+                UseShellExecute=false,CreateNoWindow=true,WindowStyle=System.Diagnostics.ProcessWindowStyle.Hidden,
+                WorkingDirectory=System.IO.Path.GetDirectoryName(Bootstrap),RedirectStandardOutput=true,RedirectStandardError=true};
+            start.EnvironmentVariables["PYTHONDONTWRITEBYTECODE"]="1";start.EnvironmentVariables["PYTHONUTF8"]="1";
+            child=new System.Diagnostics.Process {StartInfo=start};
+            child.OutputDataReceived+=delegate(object sender,System.Diagnostics.DataReceivedEventArgs e){Log(System.IO.Path.Combine(logs,token+"-stdout.log"),e.Data);};
+            child.ErrorDataReceived+=delegate(object sender,System.Diagnostics.DataReceivedEventArgs e){Log(System.IO.Path.Combine(logs,token+"-stderr.log"),e.Data);};
+            if(!child.Start())throw new System.Exception("Python konnte nicht starten");child.BeginOutputReadLine();child.BeginErrorReadLine();
+            poll.Tick+=delegate {
+                if(child.HasExited){poll.Stop();bool ok=child.ExitCode==0;
+                    form.Text=(ok?"Verbunden":"Fehler")+" - "+baseTitle;
+                    view.Connection(ok?"Verbunden":"Fehler",
+                        ok?"Bereit für Anfragen. Dieses Fenster offen lassen.":"Verbindung fehlgeschlagen. Siehe Sitzungsdetails.",
+                        !ok,ok?"":System.IO.Path.Combine(logs,token+"-stderr.log"));}
+            };
+            form.FormClosed+=delegate{poll.Stop();poll.Dispose();if(child!=null)child.Dispose();};
+            poll.Start();
+        } catch(System.Exception ex){poll.Dispose();view.Connection("Fehler","Start fehlgeschlagen. Siehe Sitzungsdetails.",true,ex.Message);form.Text="Fehler - "+baseTitle;}
+    }
+}

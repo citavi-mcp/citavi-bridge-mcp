@@ -1,0 +1,96 @@
+# Citavi mit deiner KI verbinden
+
+> **Inoffizielle Erweiterung** · Citavi Bridge wird unabhängig von Lumivero entwickelt. Es besteht keine Partnerschaft mit dem Hersteller von Citavi. Eine offizielle Unterstützung oder Empfehlung durch Lumivero liegt nicht vor.
+
+**Citavi Bridge 1.0.0 · Citavi 7.5 für Windows · Juristische Forschung**
+
+«Habe ich beim Basler Kommentar zum ZGB überall Jahr und Auflage eingetragen?» Für eine solche Prüfliste reichen die Literaturangaben. Beginne mit einem unkritischen Beispielprojekt. Die Brücke lässt Änderungen und PDF-Inhalte zunächst gesperrt.
+
+**Vor dem Verbinden** kläre, ob deine KI Titel, Notizen und bereits erfasste Zitate verarbeiten darf. Die PDF-Sperre lässt diese Angaben zugänglich. Auch bei einem lokalen Projekt kann der KI-Anbieter Inhalte empfangen. Dein Citavi-Passwort bleibt bei dir.
+
+## Empfohlen für Citavi 7.5 unter Windows
+
+1. Lade das **Add-on-ZIP** und die Prüfsummen aus den [Downloads](https://github.com/citavi-mcp/citavi-bridge-mcp/releases). Prüfe das ZIP, entpacke es und lies `START.md`. Schliesse Citavi und starte `Installieren.ps1` über das Kontextmenü **Mit PowerShell ausführen**. Falls deine Hochschule Skripte oder Add-ons sperrt, wende dich an die IT.
+2. Wähle für eine neue Verbindung **Neues Projekt einrichten**, ob dein Projekt in der Cloud oder auf dem Rechner liegt. Du startest mit **Nur lesen**. Öffne das Projekt in Citavi und wähle **Extras → Citavi Bridge verbinden…**. Klicke auf **Neues Projekt einrichten** und speichere die Projektauswahl. Kopiere den Ordnerpfad.
+3. Öffne die `.mcpb` aus demselben Paket in Claude Desktop und gib diesen Verbindungsordner an. Bitte Claude um `setup_status` und bei einer neuen Verbindung um `setup_initialize(use_selection=true)`. Wähle erneut den Menüpunkt in Citavi und klicke jetzt auf **Bestehende Verbindung öffnen**. Öffne die eigene `machine.json`.
+4. Bitte Claude um `bridge_status`. Kontrolliere im Brückenfenster die vier Prüfpunkte. Lade die Erweiterung einmal neu, damit der Einrichtungsmodus durch die vollständige Werkzeugliste ersetzt wird. Später reicht pro Sitzung der Menüpunkt in Citavi.
+
+[Schritt für Schritt](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/main/docs/KI-EINRICHTUNG.md) · [Makro als Ausweichweg](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/main/distribution/Makro.md) · [Agenteninstallation als Ausweichweg](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/main/AGENTS.md)
+
+### Wenn ein Häkchen fehlt
+
+| Prüfpunkt | Was du tun kannst |
+| --- | --- |
+| Citavi-Projekt gefunden | Öffne das gewählte Projekt. Stimmen Name oder Speicherort nicht, wähle die passende Verbindung. |
+| Python-Umgebung bereit | Prüfe `setup_status`, die Installation von uv und einen kurzen lokalen Verbindungsordner. |
+| Claude oder KI-Client verbunden | Öffne einen Chat mit aktivierter Erweiterung und rufe `bridge_status` auf. |
+| Erster Lesetest bestanden | Lass das Fenster offen und wiederhole den Lesetest. Bei einem Fehler kopiere die Diagnose. |
+
+Für den Start brauchst du Citavi 7.5 auf Windows, Claude Desktop, [uv](https://docs.astral.sh/uv/) und Node.js ab Version 18. Der Verbindungsordner enthält auch die einseitige `KURZANLEITUNG.md`.
+
+**Schreibfreigabe** startet immer auf **Nein**. **Bis zum Speichern** gilt für einen geprüften Vorgang bis zum Speichern oder Neuabgleich. **Ganze Sitzung** erlaubt mehrere Vorgänge bis zum Schliessen. Bei einem Fehler kann die Brücke die Freigabe früher zurücksetzen und nennt den Grund. Bei **PDF-Inhalte** kannst du jederzeit zwischen Aufträgen **Freigeben** oder **Ausschalten** wählen. Die zusätzliche Offline-Freigabe bleibt freiwillig und endet nach spätestens 24 Stunden.
+
+## Welchen Ordner brauche ich?
+
+| Vorhaben | Ordner im ZIP | Wirkung |
+| --- | --- | --- |
+| Lokale Literatur prüfen | `LocalReadOnly` | Nur Lesen in der geöffneten lokalen Datei. |
+| Lokal bearbeiten | `LocalWrites` | Bearbeitet die ausgewählte lokale Datei. Übe zuerst an einer separaten Kopie. |
+| Cloud-Literatur prüfen | `readonly` | Nur Lesen im geöffneten Cloud-Projekt. |
+| In der Cloud üben | `CloudTestWrites` | Ein separates Projekt muss schon bestehen, etwa `CitaviBridgeTest-Mietrecht`. Der Anfang `CitaviBridgeTest-` ist Pflicht. Änderungen werden wirklich synchronisiert. |
+| Cloud-Original bearbeiten | `CloudOriginalWrites` | Änderungen betreffen dein echtes Cloud-Projekt. Erst nach dem Test einsetzen. |
+
+Der Assistent richtet immer eine Leseverbindung ein. Die lokale Projektdatei muss auf einer festen lokalen Festplatte liegen, ausserhalb der Verbindungsordner, von Netzlaufwerken und von synchronisierten Verzeichnissen. Bewahre Sicherungen separat auf. `LocalTest` bleibt technischen Tests vorbehalten.
+
+**Speicherort prüfen.** Die Brücke sperrt die von Windows über die OneDrive-Umgebungsvariablen gemeldeten Ordner. Andere synchronisierte Ordner, etwa von Dropbox, Google Drive oder iCloud Drive, erkennt sie nicht zuverlässig. Prüfe den Speicherort vor dem Verbinden selbst.
+
+### Später Änderungen erlauben
+
+Richte für den Schreibbetrieb einen **separaten neuen Verbindungsordner** ein. Schliesse vorher die Lesesitzung. Eine zweite gleichzeitig aktive Installation ist unnötig. Verwende ausschliesslich die gewünschte Datei oder das gewünschte Cloud-Projekt.
+
+- **Lokal** gib der KI den exakten Namen und den kompletten Pfad zur `.ctv6`-Datei. Bitte sie um `setup_initialize` mit `project_name`, `project_path`, `write_mode="LocalWrites"` und `confirm_local_writes=true`. Das gilt nur bei deiner ausdrücklichen Zustimmung. Eine Einrichtung ohne Bestätigung bleibt gesperrt.
+- **Cloud** gib dem Assistenten für die manuelle Einrichtung den Namen und die Projektadresse aus Citavi Web. Verwende `project_name`, `cloud_id` und den gewünschten Cloud-Modus.
+- **In beiden Fällen** muss die KI-App die Werkzeuggruppe `all-readonly,write` aktivieren. Wähle die Startdatei für den eingerichteten Modus. Prüfe die Sicherung, lies den Änderungsplan und gib Änderungen im Brückenfenster selbst frei. Speichern ist ein eigener Schritt. Nach einer Fehlermeldung zuerst vergleichen, niemals blind wiederholen.
+- Wähle bei **PDF-Inhalte** zuerst **Freigeben** und zum Widerruf **Ausschalten**. Der Schalter gilt für diese Sitzung. Die Freigabe erlaubt auch den Export von Anhängen und das Erstellen neuer Archive mit Dateien. Für eine automatische Sicherung ist die Freigabe erforderlich. Du kannst stattdessen einen passenden geprüften Archivbeleg verwenden.
+
+## Typische Speicherorte
+
+Öffne mit **Windows + E** den Explorer. Füge Ordnerpfade oben in die Adresszeile ein. Windows löst `%LOCALAPPDATA%` für dein Benutzerkonto auf.
+
+| Gesucht | Beispiel |
+| --- | --- |
+| Programm | `C:\Program Files (x86)\Citavi 7\bin\Citavi.exe` |
+| Nur für das Add-on | `C:\Program Files (x86)\Citavi 7\AddOns` neben `bin` |
+| Lokale Projekte | **Dokumente → Citavi 7 → Projects** |
+| Lokale Sicherungen | **Dokumente → Citavi 7 → Backup** |
+| Verbindungen des Assistenten | `%LOCALAPPDATA%\CitaviBridge\Connections` mit einem eigenen Unterordner pro Einrichtung |
+
+**AddOns fehlt?** Beim Makro brauchst du diesen Ordner nicht. Für das Add-on prüfe zuerst den Installationsort im Assistenten oder über **Eigenschaften → Ziel** der Citavi-Verknüpfung. Gehe von `bin` eine Ebene hoch. Dort kann die IT `AddOns` bei Bedarf anlegen. [Citavi-Verzeichnisse](https://www1.citavi.com/sub/manual7/de/citavi_folder_structure.html) · [Add-ons installieren](https://www1.citavi.com/sub/manual7/de/installing_add-ons_via_registry.html)
+
+## Ist der Literaturindex aktuell?
+
+Frage die KI nach `index_status`. Die Brücke zeigt das vorhandene Schema (`index_schema_version`), das erwartete Schema (`index_expected_schema_version`) und die Übereinstimmung (`index_schema_current`). Dieselben Angaben stehen in `bridge_status` und im Ergebnis von `sync_index`.
+
+Bei Schema 4 und erwartetem Schema 5 bitte die KI um `sync_index`. Dafür muss die Brücke verbunden sein. Danach sollten beide Werte 5 und `index_schema_current` wahr sein. Ein passendes Schema kann trotzdem alte Titeldaten enthalten. `index_stale` berücksichtigt auch das Alter. Bei einem neueren Schema prüfe zuerst die installierte Erweiterung.
+
+## Neuabgleich mit automatischer Sicherung
+
+Prüfe zuerst mit `compare_write_state`, ob die Änderungen beabsichtigt sind. Lass die Brücke offen. Gib bei Bedarf PDF-Inhalte für die vollständige Sicherung frei und wähle die passende Schreibfreigabe. Bitte die KI, `rebaseline_write_state` ohne Pfad aufzurufen.
+
+Bei `running` ist der Auftrag gestartet und nennt unter `data.archives_to_prune_on_success` vorab die älteren automatischen Sicherungen, die bei Erfolg **endgültig gelöscht** werden (nicht in den Papierkorb). Standardmässig behält die Brücke neben der neuen Sicherung das letzte vorherige automatische Archiv (`keep_previous_archives=1`, konfigurierbar von `0` bis `10`). Manuell benannte, neuere und projektfremde Sicherungen werden nie angefasst. Frage mit `bridge_status` nach Phase und Dauer unter `data.rebaseline_job`. Ein erneuter Start mit denselben Optionen während des Laufs liefert dieselbe Auftragsnummer. Das Ergebnis unter `result` und das Audit-Ereignis `rebaseline-result` nennen die tatsächlich gelöschten Dateinamen unter `pruned_old_archives`. Erst nach `completed` und mit `write_ready=true` weiterschreiben. Bei `failed` oder `interrupted` zuerst den Projektstand prüfen. Nach einem Adapterneustart kann die Brücke in derselben Citavi-Sitzung ein höchstens fünf Minuten altes Archiv nach vollständiger Prüfung gegen einen frischen, identischen Snapshot wiederverwenden.
+
+## Update und Hilfe
+
+1. Prüfe offene Speicheraufträge. Beende die Brücke und Citavi. Sichere den Verbindungsordner.
+2. Verwende das geprüfte Add-on-ZIP und die Erweiterung **derselben Version**. Starte `Installieren.ps1` erneut und wähle die bestehende `machine.json`. Das Skript wählt den Modus, prüft die DLL und bewahrt die bisherige Datei als `.bak` auf. Öffne die neue `.mcpb`, wähle denselben Verbindungsordner und bitte Claude um `setup_status` und bei Bedarf `setup_update`.
+3. Starte Citavi neu. Das Menü verwendet die geladene Add-on-DLL mit ihrer fest geprüften Brückenfassung. Ein zuvor im Makroeditor geöffnetes Makro bleibt dort unverändert. Starte es nicht zusätzlich.
+4. Die einmalige Aktualisierung der Werkzeugliste ist nötig, wenn Claude noch die fünf Einrichtungswerkzeuge anzeigt. Der laufende Einrichtungsprozess kann die vollständigen Werkzeuge erst nach einem Neustart anbieten. Schalte die Erweiterung einmal aus und ein oder starte Claude Desktop neu. Bei normalen Sitzungen entfällt das.
+5. Prüfe `bridge_status` und **Verbunden**. Bei abweichenden Versionen zuerst beide Komponenten abgleichen. Bei einer Sperre kein zweites Apply auslösen. `Diagnose kopieren` liefert nur den technischen Zustand. Prüfe vor dem Weitergeben trotzdem den kopierten Text.
+
+[Werkzeuge](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.0.0/docs/WERKZEUGE.md) · [Freigaben](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.0.0/docs/ZUGRIFF.md)
+
+## Optional im Add-on · In Citavi weiterarbeiten
+
+Standardmässig bleibt Citavi während der Verbindung gesperrt. Zum Testen halte im Menü **Extras** beim Klick auf **Citavi Bridge verbinden…** die **Umschalttaste (Shift)** gedrückt. Prüfe, ob im Bestätigungsfenster «Testmodus · In Citavi weiterarbeiten» steht. Die Wahl gilt nur für diesen Start. Öffne zum Ausprobieren ein entbehrliches Testprojekt. Das Makro startet immer im bisherigen Modus.
+
+Im Testmodus kannst du zwischen Aufträgen in Citavi arbeiten. Bei einer Änderung von Hand nach der Planerstellung den alten Plan verwerfen und neu planen. Während des Schreibens und Speicherns sind die Citavi-Fenster gesperrt. Warte die Speicherbestätigung ab, bevor du wieder Änderungen eingibst. Bei einem Konflikt den Stand vergleichen und die Ursache klären. Wechsle das Projekt erst nach dem Beenden der Verbindung. Die Freigaben für Schreiben und PDF-Inhalte bleiben getrennt und sind beim Start aus.

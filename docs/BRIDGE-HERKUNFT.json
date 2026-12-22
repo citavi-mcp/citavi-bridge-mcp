@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "tag": "bruecke-10.1-v1.0.0",
+  "commit": "1b3c84912ec8d22333360cf4385010a4151d55b0",
+  "implementationVersion": "10.1-rc15",
+  "assemblySha256": "3fc018a4efe29de41fa73eac5efa21ae13ab1857ff36d0b81e18e4f4a83c8921",
+  "sources": [
+    {
+      "path": "src/CitaviBridge.cs.in",
+      "sha256": "0e48dd323e79190f9a64a8a2ef42d407fbfd666bdab5fed1303cb67c5848a126"
+    },
+    {
+      "path": "src/CloudAttachmentUpload.cs",
+      "sha256": "ab807cf2c7cd9ae3b216e9d80e1d6777900f4e26fb5fbd33b14d8733856a717d"
+    },
+    {
+      "path": "src/PeopleEdits.cs",
+      "sha256": "a9de2f256efd60ac2b51c08f912df9ed69c8a57f8c5687da1a726fba822d9238"
+    },
+    {
+      "path": "src/RelationEdits.cs",
+      "sha256": "6af71e3b4a181963d3239e214b8f0f2da3b8e3daadbd90eed2ded181c3c4a184"
+    },
+    {
+      "path": "src/ReadAndInspect.cs",
+      "sha256": "dd3d218bc7605114abee22d2fb8592bf9c88127302e1c083c745bf1f86f07849"
+    },
+    {
+      "path": "src/KnowledgeAndPdfEdits.cs",
+      "sha256": "6f4b777e30be7b2044801df9f6a8785a08182b26a05562bacee5c18d1c1a0ff2"
+    },
+    {
+      "path": "src/OrganizeAndStyleEdits.cs",
+      "sha256": "21025c25ae56c1ab809d0d2326c7ff7e52eadd355b74aabac290da43c6837511"
+    },
+    {
+      "path": "src/WritePlans.cs",
+      "sha256": "bdb842ad939c5a1fa9f2d65f3508c29b213ffde05d6098a846c0b5875a4cc58e"
+    }
+  ]
+}

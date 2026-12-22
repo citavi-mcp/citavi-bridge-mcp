@@ -1,0 +1,123 @@
+# Citavi Bridge · MIT. Prüft die DLL vor Installation oder Update. Kein Download.
+[CmdletBinding(SupportsShouldProcess=$true)]
+param(
+    [ValidateSet('readonly','LocalReadOnly','CloudTestWrites','CloudOriginalWrites','LocalWrites')]
+    [string]$Mode,
+    [string]$CitaviBin = (Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Citavi 7\bin')
+)
+$ErrorActionPreference = 'Stop'
+$pins = @{
+@PINS@
+}
+function Assert-BridgeInstallPath([string]$FilePath) {
+    if ($FilePath -notmatch '^[A-Za-z]:\\' -or $FilePath.Substring(2).Contains(':') -or [IO.Path]::GetFullPath($FilePath) -ne $FilePath) {
+        throw 'Bitte wähle einen lokalen, absoluten Pfad.'
+    }
+    $p = $FilePath
+    while ($p) {
+        if ((Test-Path -LiteralPath $p) -and ((Get-Item -LiteralPath $p -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Verknüpfungen werden nicht unterstützt. Verwende den echten Citavi-Ordner.'
+        }
+        $p = [IO.Path]::GetDirectoryName($p)
+    }
+}
+$interactive = !$Mode
+if ($interactive) {
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName System.Drawing
+}
+function Show-BridgeChoice([string]$Title, [string]$Body, [string[]]$Labels, [int]$DefaultIndex, [int]$CancelIndex) {
+    $dlg = New-Object Windows.Forms.Form
+    $dlg.Text = $Title
+    $dlg.FormBorderStyle = 'FixedDialog'
+    $dlg.StartPosition = 'CenterScreen'
+    $dlg.MinimizeBox = $false
+    $dlg.MaximizeBox = $false
+    $dlg.AutoScaleMode = 'Font'
+    $layout = New-Object Windows.Forms.TableLayoutPanel
+    $layout.Dock = 'Fill'; $layout.Padding = New-Object Windows.Forms.Padding(16); $layout.ColumnCount = 1; $layout.RowCount = 2
+    $layout.RowStyles.Add((New-Object Windows.Forms.RowStyle([Windows.Forms.SizeType]::Percent, 100))) | Out-Null
+    $layout.RowStyles.Add((New-Object Windows.Forms.RowStyle([Windows.Forms.SizeType]::AutoSize))) | Out-Null
+    $bar = New-Object Windows.Forms.FlowLayoutPanel
+    $bar.Dock = 'Fill'; $bar.FlowDirection = 'RightToLeft'; $bar.AutoSize = $true; $bar.WrapContents = $false
+    $bar.Padding = New-Object Windows.Forms.Padding(0, 12, 0, 0)
+    $script:bridgeChoice = $CancelIndex
+    $totalBtnW = 0
+    $maxBtnH = 32
+    for ($i = $Labels.Length - 1; $i -ge 0; $i--) {
+        $btn = New-Object Windows.Forms.Button
+        $btn.Text = $Labels[$i]; $btn.AutoSize = $true; $btn.AutoSizeMode = 'GrowAndShrink'
+        $btn.MinimumSize = New-Object Drawing.Size(96, 32)
+        $btn.Padding = New-Object Windows.Forms.Padding(12, 5, 12, 5); $btn.Margin = New-Object Windows.Forms.Padding(8, 0, 0, 0)
+        $btn.Tag = $i
+        $btn.Add_Click({ param($s,$e) $script:bridgeChoice = [int]$s.Tag; $dlg.DialogResult = 'OK'; $dlg.Close() })
+        if ($i -eq $DefaultIndex) { $dlg.AcceptButton = $btn }
+        if ($i -eq $CancelIndex) { $dlg.CancelButton = $btn }
+        $bar.Controls.Add($btn) | Out-Null
+        $pref = $btn.GetPreferredSize([Drawing.Size]::Empty)
+        $totalBtnW += [Math]::Max(96, $pref.Width) + 8
+        $maxBtnH = [Math]::Max($maxBtnH, $pref.Height)
+    }
+    $clientW = [Math]::Max(560, $totalBtnW + 48)
+    $textW = $clientW - 32
+    $lbl = New-Object Windows.Forms.Label
+    $lbl.Text = $Body; $lbl.Dock = 'Fill'; $lbl.AutoSize = $false
+    $lbl.MaximumSize = New-Object Drawing.Size($textW, 0)
+    $measured = [Windows.Forms.TextRenderer]::MeasureText($Body, $dlg.Font, (New-Object Drawing.Size($textW, 0)), [Windows.Forms.TextFormatFlags]::WordBreak)
+    $clientH = [Math]::Max(165, [Math]::Min(520, $measured.Height + $maxBtnH + 72))
+    $dlg.ClientSize = New-Object Drawing.Size($clientW, $clientH)
+    $layout.Controls.Add($lbl, 0, 0); $layout.Controls.Add($bar, 0, 1)
+    $dlg.Controls.Add($layout)
+    [void]$dlg.ShowDialog()
+    $dlg.Dispose()
+    return $script:bridgeChoice
+}
+try {
+    if ($interactive) {
+        $use = Show-BridgeChoice 'Citavi Bridge @VERSION@' "Möchtest du eine bestehende Verbindung aktualisieren oder ein neues Projekt einrichten?`n`n• Bestehende Verbindung aktualisieren: Übernimmt den Modus aus deiner machine.json.`n• Neues Projekt einrichten: Startet sicher im Nur-Lesen-Modus." @('Bestehende Verbindung aktualisieren','Neues Projekt einrichten','Abbrechen') 0 2
+        if ($use -eq 2) { return }
+        if ($use -eq 0) {
+            $pick = New-Object Windows.Forms.OpenFileDialog
+            $pick.Title = 'Bestehende machine.json auswählen'
+            $pick.Filter = 'Verbindung|machine.json'
+            if ($pick.ShowDialog() -ne 'OK') { return }
+            Assert-BridgeInstallPath $pick.FileName
+            if ((Get-Item -LiteralPath $pick.FileName).Length -gt 65536) { throw 'Bitte die richtige machine.json auswählen.' }
+            $machine = Get-Content -LiteralPath $pick.FileName -Raw -Encoding UTF8 | ConvertFrom-Json
+            $Mode = if ($machine.write_mode) { $machine.write_mode } elseif ($machine.read_only -eq $true) { 'readonly' } else { throw 'Bitte die Verbindung prüfen.' }
+        } else {
+            $cloud = Show-BridgeChoice 'Citavi Bridge @VERSION@' "Wo liegt dein Citavi-Projekt?`n`nNeue Verbindungen beginnen immer im Nur-Lesen-Modus." @('Citavi Cloud (nur lesen)','Lokale Datei (nur lesen)','Abbrechen') 0 2
+            if ($cloud -eq 2) { return }
+            $Mode = if ($cloud -eq 0) { 'readonly' } else { 'LocalReadOnly' }
+        }
+    }
+    if (!$pins.ContainsKey($Mode)) { throw 'Unbekannter Modus. Prüfe setup_status.' }
+    Assert-BridgeInstallPath $CitaviBin
+    if (!(Test-Path -LiteralPath (Join-Path $CitaviBin 'Citavi.exe') -PathType Leaf)) {
+        throw 'Citavi wurde hier nicht gefunden. Verwende den bin-Ordner aus den Eigenschaften der Citavi-Verknüpfung mit -CitaviBin.'
+    }
+    $dir = Join-Path ([IO.Path]::GetDirectoryName($CitaviBin)) 'AddOns'
+    $target = Join-Path $dir 'CitaviBridge.dll'
+    $source = Join-Path $PSScriptRoot "$Mode\CitaviBridge.dll"
+    Assert-BridgeInstallPath $target
+    Assert-BridgeInstallPath $source
+    $bytes = [IO.File]::ReadAllBytes($source)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $hash = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-','') } finally { $sha.Dispose() }
+    if ($hash -ne $pins[$Mode]) { throw 'Die DLL stimmt nicht mit dem Paket überein. Lade das Add-on-ZIP erneut.' }
+    if ($interactive -and (Show-BridgeChoice 'Citavi Bridge @VERSION@' "Citavi Bridge @VERSION@ jetzt installieren?`n`nModus: $Mode`nZiel: $target" @('Jetzt installieren','Abbrechen') 0 1) -ne 0) { return }
+    if (!$PSCmdlet.ShouldProcess($target, "Citavi Bridge @VERSION@ ($Mode)")) { return }
+    if (Get-Process -Name Citavi -ErrorAction SilentlyContinue) { throw 'Beende Citavi vollständig und starte die Installation erneut.' }
+    [IO.Directory]::CreateDirectory($dir) | Out-Null
+    $staged = Join-Path $dir ([Guid]::NewGuid().ToString('N') + '.tmp')
+    $stream = [IO.File]::Open($staged, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    try { $stream.Write($bytes,0,$bytes.Length) } finally { $stream.Dispose() }
+    if ([IO.File]::Exists($target)) {
+        $backup = Join-Path $dir ('CitaviBridge-' + [Guid]::NewGuid().ToString('N') + '.bak')
+        [IO.File]::Replace($staged,$target,$backup)
+    } else { [IO.File]::Move($staged,$target) }
+    if ($interactive) { [Windows.Forms.MessageBox]::Show('Starte Citavi und wähle Extras → Citavi Bridge verbinden….','Citavi Bridge') | Out-Null }
+} catch {
+    if ($interactive) { [Windows.Forms.MessageBox]::Show($_.Exception.Message + "`nBei fehlenden Rechten wende dich an deine IT.",'Citavi Bridge') | Out-Null }
+    throw
+}

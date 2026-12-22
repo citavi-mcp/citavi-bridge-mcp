@@ -1,0 +1,64 @@
+{
+  "origin": "Claude MCP 0.1.0 review: SDK-free NetResponder.cs",
+  "transport_source": "citavi-file-bridge-v9.3/src/CitaviBridge.cs.in",
+  "methods": [
+    {
+      "method": "AtomicSave",
+      "identical": true,
+      "equivalent_after_literal_comment_normalization": true,
+      "bridge_sha256": "1d134fc0a87b9bbecd94b31cee4ad616927b283d4ce6c0285f316fecdb72e6d0",
+      "peer_sha256": "1d134fc0a87b9bbecd94b31cee4ad616927b283d4ce6c0285f316fecdb72e6d0"
+    },
+    {
+      "method": "LoadXml",
+      "identical": true,
+      "equivalent_after_literal_comment_normalization": true,
+      "bridge_sha256": "86f00a49a53c8c46ee5e5a0a59dd1d1e101eb48a56b57044e6f888cbe72f7b32",
+      "peer_sha256": "86f00a49a53c8c46ee5e5a0a59dd1d1e101eb48a56b57044e6f888cbe72f7b32"
+    },
+    {
+      "method": "ValidateValue",
+      "identical": false,
+      "equivalent_after_literal_comment_normalization": true,
+      "bridge_sha256": "ef1c052a456a3ff0121b52f6a314a9dba3dedce67eae4c57a64ce543e020488f",
+      "peer_sha256": "b5ec3d185e94776c76fd3146484eca93aa1cf3af30e28c67dcf97c59aaa866ce"
+    },
+    {
+      "method": "EncodeOldValue",
+      "identical": true,
+      "equivalent_after_literal_comment_normalization": true,
+      "bridge_sha256": "d60cac4df19a53dc895368cf50e6a32fdd7d4ba6f8f09bd0473b7e14f0411240",
+      "peer_sha256": "d60cac4df19a53dc895368cf50e6a32fdd7d4ba6f8f09bd0473b7e14f0411240"
+    },
+    {
+      "method": "WriteScalar",
+      "identical": true,
+      "equivalent_after_literal_comment_normalization": true,
+      "bridge_sha256": "481eeda51afafeab437ca69da5c6d606b7c9ee544782d1e336854de36445b752",
+      "peer_sha256": "481eeda51afafeab437ca69da5c6d606b7c9ee544782d1e336854de36445b752"
+    },
+    {
+      "method": "TryClaim",
+      "identical": false,
+      "equivalent_after_literal_comment_normalization": true,
+      "bridge_sha256": "76069f80a6bcc22fa7ab451b47bfff74ebd21a235a30e4110ead4a27172f8035",
+      "peer_sha256": "7c414ef81f3fe2c9dd7d50809674c2dd843dd37dc508664b775d13a5ffcc5ad8"
+    },
+    {
+      "method": "CheckEnvelope",
+      "identical": true,
+      "equivalent_after_literal_comment_normalization": true,
+      "bridge_sha256": "9af7de6f6ac8776213d6e294440d153e2173a583a0d2296e1984a69f28af7dfc",
+      "peer_sha256": "9af7de6f6ac8776213d6e294440d153e2173a583a0d2296e1984a69f28af7dfc"
+    },
+    {
+      "method": "HasPriorArtifacts",
+      "identical": true,
+      "equivalent_after_literal_comment_normalization": true,
+      "bridge_sha256": "af067094cbfcc3b42c75b73a3c684041309d2dd271ea8a92447992c0cf185b6e",
+      "peer_sha256": "af067094cbfcc3b42c75b73a3c684041309d2dd271ea8a92447992c0cf185b6e"
+    }
+  ],
+  "synthetic_operations": true,
+  "list_change": "WriteScalar(item,titles[i]) matches v9.3 list transport"
+}

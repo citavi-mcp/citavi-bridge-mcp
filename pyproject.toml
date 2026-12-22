@@ -1,0 +1,23 @@
+[build-system]
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "citavi-bridge-mcp"
+version = "1.0.0"
+description = "Local MCP adapter for the Citavi file bridge (bruecke-10.1 / 10.1-rc15)"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "NOTICE.md"]
+requires-python = "==3.12.*"
+dependencies = ["mcp==2.3.0"]
+
+[project.scripts]
+citavi-bridge-mcp = "citavi_bridge_mcp.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/citavi_bridge_mcp"]
+
+[tool.uv]
+package = true
+cache-keys = [{ file = "pyproject.toml" }, { file = "README.md" }, { file = "src/**/*.py" }]

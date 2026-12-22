@@ -1,0 +1,97 @@
+{
+  "manifest_version": "0.3",
+  "name": "citavi-file-bridge-readonly",
+  "display_name": "Citavi Bridge",
+  "license": "MIT",
+  "version": "1.0.0",
+  "description": "Local Citavi 7 MCP bridge (5 read-only core tools + setup_status and setup_rebind by default; optional extended read and double-gated planned-write toolsets via CITAVI_MCP_TOOLSETS and connection mode).",
+  "long_description": "Connects Claude Desktop to one configured Citavi 7 project (bruecke-10.1 / 10.1-rc15). By default (CITAVI_MCP_TOOLSETS unset) the operational host registers 7 tools: the 5 read-only core tools plus setup_status and setup_rebind (setup_rebind can update the connection folder's project binding and write_mode after verifying no live bridge is running). Optional read-only toolsets (search, knowledge, analysis, pdf, semantic, or all-readonly) can be enabled via CITAVI_MCP_TOOLSETS. Two-step planned write tools (controlled deletions limited to explicitly confirmed empty-source person merge cleanup and exact-archive-backed attachment removal) are registered ONLY when BOTH CITAVI_MCP_TOOLSETS explicitly contains 'write' AND the connection's machine.json authorizes LocalWrites, CloudTestWrites or CloudOriginalWrites (plus manual Citavi write checkbox and <24h archive evidence). Package name stays 'citavi-file-bridge-readonly' for backward-compatible upgrades. Cloud results are SDK-cache observations (remoteVerified=false). Citavi integration is tested on Windows.",
+  "author": {
+    "name": "Citavi Bridge project"
+  },
+  "server": {
+    "type": "node",
+    "entry_point": "desktop/launch.cjs",
+    "mcp_config": {
+      "command": "node",
+      "args": [
+        "${__dirname}/desktop/launch.cjs",
+        "--uv",
+        "${user_config.uv_path}",
+        "--connection-dir",
+        "${user_config.connection_folder}",
+        "--toolsets",
+        "${user_config.toolsets}"
+      ]
+    }
+  },
+  "compatibility": {
+    "platforms": [
+      "win32"
+    ],
+    "runtimes": {
+      "node": ">=18.0.0"
+    }
+  },
+  "user_config": {
+    "connection_folder": {
+      "type": "directory",
+      "title": "Citavi connection folder",
+      "description": "Select a short private folder (e.g. C:\\CitaviPrivat). May be completely empty: Claude will guide you through setup and create Citavi-Verbinden.cs and machine.json automatically without manual file copying. Do not select a Citavi project or profile directory.",
+      "required": true,
+      "multiple": false
+    },
+    "toolsets": {
+      "type": "string",
+      "title": "Toolsets (optional)",
+      "description": "Leer aktiviert die 7 Basiswerkzeuge (5 rein lesende Kernwerkzeuge + setup_status und setup_rebind zum Pruefen/Aktualisieren der Verbindungsbindung). 'search,analysis' aktiviert unter anderem list_references_full und check_project. 'all-readonly' aktiviert alle Lesewerkzeuge. Nach einer Aenderung die Erweiterung und die Werkzeugliste im Chat neu laden. 'all-readonly,write' ergaenzt Schreibwerkzeuge inkl. verify_archive_evidence und prepare_set_reference_series bei einer dafuer eingerichteten Cloud-Verbindung.",
+      "required": false
+    },
+    "uv_path": {
+      "type": "file",
+      "title": "uv executable (optional)",
+      "description": "Optional full path to uv.exe. If left empty, the launcher searches PATH for uv.exe. uv installs the locked Python 3.12 dependencies; no Python environment is bundled.",
+      "required": false,
+      "multiple": false
+    }
+  },
+  "tools": [
+    {
+      "name": "bridge_status",
+      "description": "Read status of the explicitly bound Citavi session."
+    },
+    {
+      "name": "list_references",
+      "description": "Read a page of reference IDs and untrusted titles."
+    },
+    {
+      "name": "get_field",
+      "description": "Read one allowlisted reference field."
+    },
+    {
+      "name": "export_snapshot",
+      "description": "Create a new private local SDK snapshot; never overwrite."
+    },
+    {
+      "name": "plan_word_chapters",
+      "description": "Create a private Word chapter plan; never apply it."
+    },
+    {
+      "name": "setup_status",
+      "description": "Read current connection binding, kit provenance, and write/reload state."
+    },
+    {
+      "name": "setup_rebind",
+      "description": "Update the connection folder binding (project_name, cloud_id, write_mode) and regenerate Citavi-Verbinden.cs after verifying no live bridge is running."
+    }
+  ],
+  "tools_generated": true,
+  "prompts_generated": false,
+  "keywords": [
+    "citavi",
+    "bibliography",
+    "mcp",
+    "read-only-default",
+    "local"
+  ]
+}

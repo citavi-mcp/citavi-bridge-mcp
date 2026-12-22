@@ -1,0 +1,180 @@
+{
+  "bin": {
+    "mcpb": "dist/cli/cli.js"
+  },
+  "dist": {
+    "shasum": "cf02801929734b8810961f22e2eb72758c27d527",
+    "tarball": "https://registry.npmjs.org/@anthropic-ai/mcpb/-/mcpb-2.1.2.tgz",
+    "fileCount": 69,
+    "integrity": "sha512-goRbBC8ySo7SWb7tRzr+tL6FxDc4JPTRCdgfD2omba7freofvjq5rom1lBnYHZHo6Mizs1jAHJeN53aZbDoy8A==",
+    "signatures": [
+      {
+        "sig": "MEQCICJCizoDKFAgMWtsDWgoUL0ETst757QWli6Fr99pHdgkAiAz0FhnZhSub8+cRfiGZf7TZWJnwy7tFbkxgVQ33JSLfg==",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      }
+    ],
+    "unpackedSize": 959463
+  },
+  "main": "dist/index.js",
+  "name": "@anthropic-ai/mcpb",
+  "type": "module",
+  "types": "dist/index.d.ts",
+  "author": {
+    "name": "Anthropic",
+    "email": "support@anthropic.com"
+  },
+  "module": "dist/index.js",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.js"
+    },
+    "./cli": {
+      "types": "./dist/cli.d.ts",
+      "import": "./dist/cli.js",
+      "require": "./dist/cli.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "import": "./dist/node.js",
+      "require": "./dist/node.js"
+    },
+    "./browser": {
+      "types": "./dist/browser.d.ts",
+      "import": "./dist/browser.js",
+      "require": "./dist/browser.js"
+    },
+    "./schemas": {
+      "types": "./dist/schemas/index.d.ts",
+      "import": "./dist/schemas/index.js",
+      "require": "./dist/schemas/index.js"
+    },
+    "./schemas/*": {
+      "types": "./dist/schemas/*.d.ts",
+      "import": "./dist/schemas/*.js",
+      "require": "./dist/schemas/*.js"
+    },
+    "./schemas-loose": {
+      "types": "./dist/schemas-loose.d.ts",
+      "import": "./dist/schemas-loose.js",
+      "require": "./dist/schemas-loose.js"
+    },
+    "./mcpb-manifest-v0.1.schema.json": "./dist/mcpb-manifest-v0.1.schema.json",
+    "./mcpb-manifest-v0.2.schema.json": "./dist/mcpb-manifest-v0.2.schema.json",
+    "./mcpb-manifest-v0.3.schema.json": "./dist/mcpb-manifest-v0.3.schema.json",
+    "./mcpb-manifest-latest.schema.json": "./dist/mcpb-manifest-latest.schema.json"
+  },
+  "gitHead": "2a788100a60db19a6b1c018fb1cf84ae85de9537",
+  "license": "MIT",
+  "scripts": {
+    "dev": "tsc --watch",
+    "fix": "eslint --ext .ts . --fix && prettier -w .",
+    "lint": "tsc -p ./tsconfig.json && eslint --ext .ts .",
+    "test": "jest",
+    "build": "yarn run build:code && yarn run build:schema",
+    "build:code": "tsc",
+    "test:watch": "jest --watch",
+    "dev-version": "./scripts/create-dev-version.js",
+    "build:schema": "node ./scripts/build-mcpb-schema.js",
+    "prepublishOnly": "npm run build"
+  },
+  "_npmUser": {
+    "name": "joan-anthropic",
+    "email": "joan@anthropic.com"
+  },
+  "_npmVersion": "10.9.3",
+  "description": "Tools for building MCP Bundles",
+  "directories": {},
+  "maintainers": [
+    {
+      "name": "zak-anthropic",
+      "email": "zak@anthropic.com"
+    },
+    {
+      "name": "benjmann",
+      "email": "ben@anthropic.com"
+    },
+    {
+      "name": "nikhil-anthropic",
+      "email": "nikhil@anthropic.com"
+    },
+    {
+      "name": "ejlangev-ant",
+      "email": "ethan.langevin@anthropic.com"
+    },
+    {
+      "name": "jv-anthropic",
+      "email": "jv@anthropic.com"
+    },
+    {
+      "name": "ollie-ant-2025",
+      "email": "ollie@anthropic.com"
+    },
+    {
+      "name": "packy-anthropic",
+      "email": "packy@anthropic.com"
+    },
+    {
+      "name": "sbidasaria",
+      "email": "sbidasaria@anthropic.com"
+    },
+    {
+      "name": "wolffiex",
+      "email": "wolffiex@anthropic.com"
+    },
+    {
+      "name": "igorkofman",
+      "email": "kofman@gmail.com"
+    },
+    {
+      "name": "felixrieseberg-anthropic",
+      "email": "f@anthropic.com"
+    },
+    {
+      "name": "joan-anthropic",
+      "email": "joan@anthropic.com"
+    }
+  ],
+  "resolutions": {
+    "@babel/parser": "7.27.3",
+    "@babel/helpers": "7.27.1"
+  },
+  "_nodeVersion": "22.20.0",
+  "dependencies": {
+    "zod": "^3.25.67",
+    "fflate": "^0.8.2",
+    "ignore": "^7.0.5",
+    "galactus": "^1.0.0",
+    "commander": "^13.1.0",
+    "node-forge": "^1.3.2",
+    "pretty-bytes": "^5.6.0",
+    "@inquirer/prompts": "^6.0.1",
+    "zod-to-json-schema": "^3.24.6"
+  },
+  "_hasShrinkwrap": false,
+  "packageManager": "yarn@4.10.3+sha512.c38cafb5c7bb273f3926d04e55e1d8c9dfa7d9c3ea1f36a4868fa028b9e5f72298f0b7f401ad5eb921749eb012eb1c3bb74bf7503df3ee43fd600d14a018266f",
+  "devDependencies": {
+    "jest": "^29.7.0",
+    "eslint": "^8.43.0",
+    "ts-jest": "^29.3.2",
+    "prettier": "^3.3.3",
+    "typescript": "^5.6.3",
+    "@types/jest": "^29.5.14",
+    "@types/node": "^22.15.3",
+    "@types/node-forge": "1.3.11",
+    "eslint-plugin-import": "^2.29.1",
+    "eslint-config-prettier": "^8.10.0",
+    "eslint-plugin-prettier": "^5.1.3",
+    "@typescript-eslint/parser": "^5.62.0",
+    "@typescript-eslint/eslint-plugin": "^5.62.0",
+    "eslint-plugin-simple-import-sort": "^10.0.0",
+    "eslint-import-resolver-typescript": "^3.6.1"
+  },
+  "_npmOperationalInternal": {
+    "tmp": "tmp/mcpb_2.1.2_1764824264220_0.0665228860713738",
+    "host": "s3://npm-registry-packages-npm-production"
+  },
+  "_id": "@anthropic-ai/mcpb@2.1.2",
+  "version": "2.1.2"
+}

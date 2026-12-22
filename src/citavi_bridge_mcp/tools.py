@@ -1,0 +1,950 @@
+"""Structured read-only tools; project text is always returned as untrusted data."""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+from pathlib import Path
+import re
+import uuid
+import zipfile
+import io
+
+from .client import FileClient
+from .execution import Execution, current_execution
+from .hints import hint_for_code
+from .index import build_index_from_snapshot, missing_index
+from .safety import BridgeError, confined, format_error_envelope, publish_new, read_bytes, strict_json, xml
+
+
+def write_guidance(control, read_only, missing=False):
+    ready = False
+    if control.get("outcome", "success") != "success":
+        step = "Öffne das richtige Projekt und wähle Extras → Citavi Bridge verbinden… erneut."
+    elif control.get("permanent_save_blocked"):
+        step = "Speichern ist gesperrt, prüfe den letzten Auftrag und die Sicherung vor einem Neuabgleich."
+    elif control.get("comparison_required") and not control.get("initial_plan_binding"):
+        step = "Rufe compare_write_state auf, prüfe die Unterschiede und verfolge einen freigegebenen Neuabgleich mit bridge_status."
+    elif control.get("save_pending"):
+        if control.get("archive_anchor_valid") is False:
+            step = (
+                "Für den ausstehenden Plan fehlt ein gültiger Archivnachweis: "
+                "create_archive, dann verify_archive_evidence und anschliessend "
+                "save_project mit archive_evidence_path ausführen."
+            )
+        else:
+            step = "Prüfe den ausstehenden Plan und speichere ihn mit save_project und seinem Plan-Hash."
+    elif control.get("bridge_release") != control.get("adapter_release"):
+        step = (f"Brücke {control.get('bridge_release')} und Erweiterung {control.get('adapter_release')} passen nicht zusammen, "
+                "installiere das passende Add-on und starte Citavi neu.")
+    elif read_only:
+        step = "Die Verbindung liest nur, für Änderungen richte einen Schreibmodus und die Werkzeuggruppe write ein."
+    elif missing:
+        step = "Prüfe die Sicherheitsdaten und verbinde das Projekt erneut."
+    elif not control.get("write_selected"):
+        step = "Prüfe den Plan und wähle im Brückenfenster Bis zum Speichern oder Ganze Sitzung."
+    elif control.get("initial_plan_binding"):
+        step = "Erstelle einen ersten Plan und prüfe den Sicherungsnachweis vor dem Anwenden."
+    elif not control.get("bridge_writes_enabled") or control.get("sdk_dirty") or control.get("write_block_reason"):
+        step = "Prüfe den Projektstand und offene Änderungen in Citavi vor dem nächsten Schreibauftrag."
+    else:
+        ready = True
+        step = "Prüfe den Plan und den Archivnachweis vor apply_write_plan."
+    return {"write_ready": ready, "next_step": step}
+
+
+class Tools:
+    def __init__(self, client: FileClient, *, adapter_read_only: bool = True, index=None):
+        self.client, self.config = client, client.config
+        self.adapter_read_only = bool(adapter_read_only)
+        self.index = index
+
+    def _control(self, context=None, **extra):
+        return {"outcome": "success", "adapter_read_only": self.adapter_read_only, "remoteVerified": False,
+                "readScope": "cloud-sdk-cache" if self.config.project_type == "DesktopCloud" else "local-sdk-state",
+                **(context or {}), **extra}
+
+    def _artifact(self, stem: str, suffix: str, data: bytes):
+        if not isinstance(stem, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,47}", stem):
+            raise BridgeError("invalid-artifact-name")
+        target = confined(self.config.output_root / (stem + "-" + uuid.uuid4().hex + suffix),
+                          (self.config.output_root,), exists=False)
+        publish_new(target, data)
+        return {"path": str(target), "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
+
+    def _input(self, value: str, suffix: str, limit: int):
+        if not isinstance(value, str) or not Path(value).is_absolute():
+            raise BridgeError("absolute-input-path-required")
+        if suffix == ".docx":
+            # Only an explicitly named local Word file. Never extend the roots for
+            # profiles, archives, attachments, write proposals or other operations.
+            from .safety import exact_confined
+            candidate = Path(value)
+            if (value.startswith(("\\", "//")) or ":" in value[len(candidate.anchor):]
+                    or candidate.suffix.lower() != ".docx" or candidate.is_reserved()):
+                raise BridgeError("invalid-input-file")
+            path = exact_confined(candidate, (Path(candidate.anchor),), exists=True)
+        else:
+            path = confined(Path(value), self.config.input_roots + (self.config.output_root,))
+        if path.suffix.lower() != suffix or not path.is_file() or path.is_relative_to(self.config.bridge_root):
+            raise BridgeError("invalid-input-file")
+        return read_bytes(path, limit)
+
+    def bridge_status(self):
+        result, context = self.client.host_status() if isinstance(self.client, FileClient) else self.client.status()
+        if result.get("name") != self.config.project_name or result.get("type") != self.config.project_type:
+            raise BridgeError("status-project-mismatch", "failed-or-unknown", **context)
+        try:
+            total = int(result.attrib["total"])
+            if total < 0:
+                raise ValueError()
+            writes, dirty = result.attrib["writes"].lower(), result.attrib["dirty"].lower()
+            if writes not in ("true", "false") or dirty not in ("true", "false"):
+                raise ValueError()
+        except (KeyError, ValueError) as exc:
+            raise BridgeError("invalid-status-data", "failed-or-unknown", **context) from exc
+        extra_control: dict = {
+            "bridge_writes_enabled": writes == "true",
+            "pdf_read_allowed": result.get("pdfReadAllowed") == "true",
+            "pdf_read_gate_available": result.get("pdfReadAllowed") in {"true", "false"},
+            "sdk_dirty": dirty == "true",
+        }
+        for xml_attr, ctrl_key in (
+            ("permanentSaveBlocked", "permanent_save_blocked"),
+            ("comparisonRequired", "comparison_required"),
+            ("initialPlanBinding", "initial_plan_binding"),
+            ("archiveAnchorValid", "archive_anchor_valid"),
+        ):
+            if xml_attr in result.attrib:
+                raw_bool = result.attrib[xml_attr].lower()
+                if raw_bool not in ("true", "false"):
+                    raise BridgeError("invalid-status-data", "failed-or-unknown", **context)
+                extra_control[ctrl_key] = raw_bool == "true"
+        for xml_attr, ctrl_key in (
+            ("safetyPlanId", "safety_plan_id"),
+            ("activePlanId", "active_plan_id"),
+        ):
+            if xml_attr in result.attrib:
+                plan_id = result.attrib[xml_attr]
+                if plan_id != "" and not re.fullmatch(r"[a-f0-9]{32}", plan_id):
+                    raise BridgeError("invalid-status-data", "failed-or-unknown", **context)
+                extra_control[ctrl_key] = plan_id
+        for xml_attr, ctrl_key in (
+            ("lastCheckboxResetReason", "last_checkbox_reset_reason"),
+            ("safetyReason", "safety_reason"),
+            ("lastSafetyReason", "last_safety_reason"),
+        ):
+            raw_val = (result.attrib.get(xml_attr) or "").strip()
+            if raw_val and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", raw_val):
+                extra_control[ctrl_key] = raw_val
+        readiness = result.find("cloudReadiness")
+        if readiness is not None:
+            if "writeBlockReason" in readiness.attrib:
+                reason = readiness.attrib["writeBlockReason"]
+                if reason:
+                    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", reason):
+                        raise BridgeError("invalid-status-data", "failed-or-unknown", **context)
+                    extra_control["write_block_reason"] = reason
+            if "writeCheckbox" in readiness.attrib:
+                wcb = readiness.attrib["writeCheckbox"].lower()
+                if wcb not in ("true", "false"):
+                    raise BridgeError("invalid-status-data", "failed-or-unknown", **context)
+                extra_control["write_checkbox"] = wcb == "true"
+        # IsDirty is an SDK observation. It cannot establish persistence or cloud synchronization.
+        requires_review = (
+            extra_control.get("comparison_required") is True
+            or extra_control.get("permanent_save_blocked") is True
+            or extra_control.get("last_checkbox_reset_reason") == "mutation-failure"
+        )
+        extra_control.update(
+            save_status="unknown" if requires_review else "unverified",
+            sdk_dirty_is_save_confirmation=False,
+            project_may_contain_changes=requires_review or dirty == "true",
+        )
+        idx_st = self.index.index_status() if self.index is not None else missing_index()
+        for k in ("index_present", "index_indexed_utc", "index_age_seconds", "index_stale", "index_stale_warning",
+                  "index_schema_version", "index_expected_schema_version", "index_schema_current"):
+            if k in idx_st:
+                extra_control[k] = idx_st[k]
+        if (
+            extra_control.get("comparison_required") is True
+            and extra_control.get("safety_plan_id")
+            and extra_control.get("permanent_save_blocked") is False
+        ):
+            extra_control["hint"] = (
+                "Vor dem naechsten Schreiben ist ein Abgleich gegen den letzten Planstand erforderlich. "
+                "Bitte zuerst 'compare_write_state' (ohne Projektmutation und ohne Schreibfreigabe) aufrufen."
+            )
+        from .config import BRIDGE_RELEASE
+        native = result.get("bridgeRelease", "") or context.get("bridge_release", "")
+        if not re.fullmatch(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}", native):
+            native = "unbekannt"
+        selected = result.get("writeSelected") == "true"
+        extra_control.update(safety_missing=result.get("safetyMissing") != "false", bridge_release=native, adapter_release=BRIDGE_RELEASE,
+                             save_pending=result.get("savePending") == "true", write_selected=selected)
+        extra_control.update(write_guidance(extra_control, self.adapter_read_only,
+                                            result.get("safetyMissing") != "false"))
+        data: dict = {"project_name": result.get("name"), "project_type": result.get("type"), "total": total}
+        if self.config.project_type == "DesktopCloud" and self.config.project_path.startswith("cloud:"):
+            data["cloud_id"] = self.config.project_path[6:]
+        return {"control": self._control(context, **extra_control), "data": data}
+
+    def list_references(self, offset: int = 0, limit: int = 50):
+        result, context = self.client.list_references(offset, limit)
+        refs = []
+        try:
+            total = int(result.attrib["total"])
+            if total < 0 or len(result) > limit:
+                raise ValueError()
+            ids = set()
+            for item in result:
+                rid = item.attrib["id"]
+                if (item.tag != "reference" or len(item) or str(uuid.UUID(rid)) != rid or rid in ids):
+                    raise ValueError()
+                ids.add(rid)
+                scalar = scalar_data(item, context)
+                refs.append({"id": rid, **({"title": scalar["value"]} if scalar["encoding"] == "text" else
+                             {"title_encoding": scalar["encoding"], "title_base64": scalar["value_base64"]})})
+        except (ValueError, KeyError) as exc:
+            raise BridgeError("invalid-reference-list", "failed-or-unknown", **context) from exc
+        return {"control": self._control(context, offset=offset, limit=limit, total=total), "data": {"references": refs}}
+
+    def get_field(self, reference_id: str, field: str):
+        result, context = self.client.get_field(reference_id, field)
+        data = {"reference_id": reference_id, "field": field, **scalar_data(result, context)}
+        return {"control": self._control(context), "data": data}
+
+    def export_snapshot(self, name: str = "snapshot"):
+        # Reject an invalid name before sending any bridge request.
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,47}", name):
+            raise BridgeError("invalid-artifact-name")
+        data, context = self.client.snapshot()
+        try:
+            artifact = self._artifact(name, ".xml", data)
+        except OSError as exc:
+            raise BridgeError("snapshot-export-failed", "failed-or-unknown", **context) from exc
+        return {"control": self._control(context, local_artifact_created=True), "data": artifact}
+
+    def plan_word_chapters(self, word_path: str, profile_path: str, snapshot_path: str | None = None):
+        from .vendor.plan_word_chapters import plan_chapters_bytes
+
+        word = self._input(word_path, ".docx", 128 * 1024 * 1024)
+        profile = strict_json(self._input(profile_path, ".json", 64 * 1024))
+        if not isinstance(profile, dict) or "heading_styles" not in profile:
+            raise BridgeError("invalid-planner-profile")
+        # Bound archive expansion before invoking the existing, reviewed planner.
+        try:
+            with zipfile.ZipFile(io.BytesIO(word)) as archive:
+                entries = archive.infolist()
+                if (len(entries) > 2000 or len({e.filename for e in entries}) != len(entries)
+                        or sum(e.file_size for e in entries) > 512 * 1024 * 1024
+                        or any(e.file_size > 64 * 1024 * 1024 for e in entries if e.filename.endswith(".xml"))):
+                    raise BridgeError("word-archive-limits")
+                # Fully decompress and CRC-check every XML part read by the planner BEFORE
+                # any bridge request. Parse the same byte representation as the planner.
+                parts = {entry.filename: xml(archive.read(entry), 64 * 1024 * 1024) for entry in entries
+                         if entry.filename == "docProps/custom.xml" or
+                         (entry.filename.startswith("word/") and entry.filename.endswith(".xml"))}
+                props = parts["docProps/custom.xml"]
+                if "word/document.xml" not in parts or "word/styles.xml" not in parts:
+                    raise BridgeError("invalid-word-archive")
+                bindings = ["".join(n.itertext()) for n in props if n.get("name") == "CitaviDocumentProperty_8"]
+                if len(bindings) != 1 or not self.config.same_snapshot_project(bindings[0]):
+                    raise BridgeError("word-project-binding-mismatch")
+        except BridgeError:
+            raise
+        except Exception as exc:
+            raise BridgeError("invalid-word-archive") from exc
+        context = {}
+        if snapshot_path is None:
+            snapshot, context = self.client.snapshot()
+            basis = "fresh-bridge-snapshot"
+        else:
+            snapshot = self._input(snapshot_path, ".xml", 64 * 1024 * 1024)
+            basis = "provided-snapshot-not-current-database"
+        root = xml(snapshot, 64 * 1024 * 1024)
+        if (root.tag != "CitaviExchangeData" or root.find("References") is None
+                or not self.config.same_snapshot_project(root.get("ConnectionIdentifier", ""))):
+            raise BridgeError("planner-snapshot-project-mismatch")
+        # The vendor's path entrypoint delegates to this identical byte entrypoint.
+        # No full Word/snapshot temporary copies can remain after a host crash.
+        try:
+            plan = plan_chapters_bytes(word, snapshot, profile)
+        except Exception as exc:
+            raise BridgeError("planner-input-requires-review", "failed-or-unknown" if context else "rejected-before-publication",
+                              planner_error=str(exc).encode("utf-8", "backslashreplace").decode("utf-8"), **context) from exc
+        plan["comparison_basis"] = basis
+        plan["provenance"] = {"comparison_basis": basis, **context,
+                              "snapshot_source": snapshot_path if snapshot_path is not None else
+                              str(self.client.session_dir / (context["request_id"] + ".snapshot.xml"))}
+        payload = json.dumps(plan, ensure_ascii=False, indent=2, allow_nan=False).encode("utf-8")
+        artifact = self._artifact("word-chapters", ".json", payload)
+        summary = {key: plan[key] for key in ("citations", "matched_sources", "links", "ready_for_review", "issues")}
+        summary.update(artifact)
+        return {"control": self._control(context, comparison_basis=basis, local_artifact_created=True), "data": summary}
+
+    # --- Extended read-only live bridge tools (Stufe 2b / 2c) ---
+
+    def sync_index(
+        self,
+        index_path: Path,
+        allowed_roots: tuple[Path, ...],
+        snapshot_path: str | None = None,
+        publish_lock_path: Path | None = None,
+        recheck_project=None,
+    ):
+        context = {}
+        if snapshot_path is None:
+            data, context = self.client.snapshot()
+            source = "bridge-snapshot"
+        else:
+            data = self._input(snapshot_path, ".xml", 64 * 1024 * 1024)
+            source = "provided-snapshot"
+        meta = build_index_from_snapshot(
+            index_path,
+            data,
+            allowed_roots=allowed_roots,
+            same_project=self.config.same_snapshot_project,
+            project_name=self.config.project_name,
+            snapshot_source=source,
+            publish_lock_path=publish_lock_path,
+            recheck_project=recheck_project,
+        )
+        return {
+            "control": self._control(
+                context,
+                local_artifact_created=True,
+                snapshot_source=source,
+                index_snapshot_sha256=meta["snapshot_sha256"],
+                index_indexed_utc=meta["indexed_utc"],
+                index_present=True,
+                index_stale=False,
+                index_schema_version=meta["index_schema_version"],
+                index_expected_schema_version=meta["index_expected_schema_version"],
+                index_schema_current=meta["index_schema_current"],
+            ),
+            "data": meta,
+        }
+
+    def list_categories_tree_live(self):
+        result, context = self.client.list_categories_tree()
+
+        def _walk(node):
+            return {
+                "id": node.get("id", ""),
+                "name": node.get("name", ""),
+                "classification": node.get("classification", ""),
+                "reference_count": int(node.get("referenceCount", "0") or "0"),
+                "knowledge_item_count": int(node.get("knowledgeItemCount", "0") or "0"),
+                "children": [_walk(child) for child in node if child.tag == "category"],
+            }
+
+        categories = [_walk(child) for child in result if child.tag == "category"]
+        total = int(result.get("totalCategories", str(len(categories))) or "0")
+        return {
+            "control": self._control(context, total_categories=total),
+            "data": {"categories": categories},
+        }
+
+    def list_knowledge_items(self, reference_id: str | None = None, thoughts: bool = False,
+                             offset: int = 0, limit: int = 50):
+        result, context = self.client.list_knowledge_items(
+            reference_id=reference_id, thoughts=thoughts, offset=offset, limit=limit,
+        )
+        items = []
+        for node in result:
+            if node.tag != "knowledgeItem":
+                continue
+            cs_node = node.find("coreStatement")
+            txt_node = node.find("text")
+            entry = {
+                "id": node.get("id", ""),
+                "item_type": node.get("knowledgeItemType", ""),
+                "quotation_type": node.get("quotationType", ""),
+                "core_statement_update_type": node.get("coreStatementUpdateType", ""),
+                "page_range": node.get("pageRange", ""),
+                "reference_id": node.get("referenceId", ""),
+                "category_ids": [x for x in (node.get("categoryIds") or "").split(",") if x],
+                "keyword_ids": [x for x in (node.get("keywordIds") or "").split(",") if x],
+                "group_ids": [x for x in (node.get("groupIds") or "").split(",") if x],
+                "highlight_annotation_ids": [x for x in (node.get("highlightAnnotationIds") or "").split(",") if x],
+            }
+            if cs_node is not None:
+                entry.update(_named_scalar("core_statement", cs_node, context))
+            if txt_node is not None:
+                entry.update(_named_scalar("text", txt_node, context))
+            items.append(entry)
+        total = int(result.get("total", str(len(items))) or "0")
+        return {
+            "control": self._control(context, scope=result.get("scope", ""), offset=offset, limit=limit, total=total),
+            "data": {"knowledge_items": items},
+        }
+
+    def list_organizer(self, category_id: str):
+        result, context = self.client.list_organizer(category_id)
+        items = []
+        for node in result:
+            if node.tag != "item":
+                continue
+            cs_node = node.find("coreStatement")
+            entry = {
+                "position": int(node.get("position", "0") or "0"),
+                "id": node.get("id", ""),
+                "item_type": node.get("knowledgeItemType", ""),
+                "quotation_type": node.get("quotationType", ""),
+                "reference_id": node.get("referenceId", ""),
+                "page_range": node.get("pageRange", ""),
+            }
+            if cs_node is not None:
+                entry.update(_named_scalar("core_statement", cs_node, context))
+            items.append(entry)
+        total = int(result.get("total", str(len(items))) or "0")
+        return {
+            "control": self._control(context, total=total, auto_sort=result.get("autoSort", "") == "true"),
+            "data": {
+                "category_id": result.get("categoryId", category_id),
+                "category_name": result.get("categoryName", ""),
+                "items": items,
+            },
+        }
+
+    def list_project_entities_live(self, kind: str, query: str = "", offset: int = 0, limit: int = 50):
+        result, context = self.client.list_project_entities(kind, query=query, offset=offset, limit=limit)
+        entities = []
+        for node in result:
+            item = dict(node.attrib)
+            for child in node:
+                item.update(_named_scalar(child.tag, child, context))
+            entities.append(item)
+        total = int(result.get("total", str(len(entities))) or "0")
+        return {
+            "control": self._control(context, kind=kind, offset=offset, limit=limit, total=total),
+            "data": {"query": query, "entities": entities},
+        }
+
+    def render_bibliography(self, reference_ids: list[str], style_id: str):
+        result, context = self.client.render_bibliography(reference_ids, style_id)
+        state = result.get("state")
+        expected = reference_ids if state == "rendered" else []
+        entries = result.findall("entry")
+        if (result.get("styleId") != style_id or state not in ("rendered", "compilation-errors", "custom-code-disabled")
+                or [e.get("referenceId") for e in entries] != expected
+                or result.get("hasCompilationErrors") != ("true" if state == "compilation-errors" else "false")):
+            raise BridgeError("invalid-bibliography-response", "failed-or-unknown", **context)
+        rendered = []
+        for entry in entries:
+            runs = []
+            for run in entry:
+                if run.tag != "run":
+                    raise BridgeError("invalid-bibliography-response", "failed-or-unknown", **context)
+                flags = [x.strip() for x in run.get("format", "").split(",")]
+                runs.append({**_named_scalar("text", run, context), "formats": flags,
+                             "italic": "Italic" in flags, "small_caps": "SmallCaps" in flags})
+            rendered.append({"reference_id": entry.get("referenceId"), "runs": runs})
+        return {
+            "control": self._control(context, state=state),
+            "data": {"style_id": style_id, "style_name": result.get("styleName", ""), "entries": rendered,
+                     "state": state, "compilation_errors": state == "compilation-errors",
+                     "issues": [{"kind": i.get("kind"), "name": i.get("name")} for i in result.findall("issue")],
+                     "next_action": {"compilation-errors": "Stil im Citavi-Stileditor prüfen.",
+                                     "custom-code-disabled": "Stil mit eigenen Makros direkt in Citavi testen."}.get(state)},
+        }
+
+    def get_citation_style(self, limit: int = 100):
+        result, context = self.client.get_citation_style(limit=limit)
+        styles = [{"id": s.get("id", ""), "name": s.get("name", "")} for s in result if s.tag == "style"]
+        return {
+            "control": self._control(context, known_count=int(result.get("knownCount", str(len(styles))) or "0")),
+            "data": {
+                "active_style_id": result.get("activeStyleId", ""),
+                "active_style_name": result.get("activeStyleName", ""),
+                "custom_styles_dir7_exists": result.get("customStylesDir7Exists", "") == "true",
+                "styles": styles,
+                "loaded_styles": [dict(s.attrib) for s in result.findall("loadedStyle")],
+            },
+        }
+
+    def find_citavi_duplicates_live(self, reference_id: str | None = None, limit: int = 100):
+        result, context = self.client.find_citavi_duplicates(reference_id=reference_id, limit=limit)
+        groups = []
+        for node in result:
+            if node.tag != "duplicateGroup":
+                continue
+            groups.append({
+                "reference_id": node.get("referenceId", ""),
+                "duplicate_ids": [x for x in (node.get("duplicateIds") or "").split(",") if x],
+            })
+        return {
+            "control": self._control(context, group_count=int(result.get("groupCount", str(len(groups))) or "0")),
+            "data": {"duplicate_groups": groups},
+        }
+
+    def lookup_identifier(self, identifier: str, identifier_type: str | None = None):
+        result, context = self.client.lookup_identifier(identifier, identifier_type=identifier_type)
+        found = result.get("found") == "true"
+        candidate = None
+        cand_node = result.find("candidate")
+        if cand_node is not None:
+            fields = {}
+            authors = []
+            for child in cand_node:
+                if child.tag == "author":
+                    authors.append({"last_name": child.get("lastName", ""), "first_name": child.get("firstName", "")})
+                else:
+                    sc = scalar_data(child, context)
+                    fields[child.tag] = sc["value"] if sc["encoding"] == "text" else sc
+            candidate = {
+                "reference_type": cand_node.get("referenceType", ""),
+                "fields": fields,
+                "authors": authors,
+            }
+        return {
+            "control": self._control(
+                context,
+                found=found,
+                project_mutated=result.get("projectMutated") == "true",
+            ),
+            "data": {
+                "identifier": result.get("identifier", identifier),
+                "identifier_type": result.get("identifierType", ""),
+                "duplicate_match_ids": [x for x in (result.get("duplicateMatchIds") or "").split(",") if x],
+                "candidate": candidate,
+            },
+        }
+
+    def export_ris(self, name: str = "export", reference_ids: list[str] | None = None):
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,47}", name):
+            raise BridgeError("invalid-artifact-name")
+        data, result, context = self.client.export_ris(reference_ids=reference_ids)
+        try:
+            artifact = self._artifact(name, ".ris", data)
+        except OSError as exc:
+            raise BridgeError("ris-export-failed", "failed-or-unknown", **context) from exc
+        artifact["reference_count"] = int(result.get("referenceCount", "0") or "0")
+        return {
+            "control": self._control(context, local_artifact_created=True),
+            "data": artifact,
+        }
+
+    def list_attachments(self, reference_id: str, allow_linked: bool = False):
+        result, context = self.client.list_attachments(reference_id, allow_linked=allow_linked)
+
+        def _parse_att(node):
+            notes_node = node.find("notes")
+            entry = {
+                "location_id": node.get("locationId", ""),
+                "location_type": node.get("locationType", ""),
+                "linked_resource_type": node.get("linkedResourceType", ""),
+                "storage": node.get("storage", ""),
+                "original_name": node.get("originalName", ""),
+                "uri": node.get("uri", ""),
+                "cached": node.get("cached") == "true",
+            }
+            if node.get("fileSize"):
+                try:
+                    entry["file_size"] = int(node.attrib["fileSize"])
+                except ValueError:
+                    pass
+            if notes_node is not None:
+                entry.update(_named_scalar("notes", notes_node, context))
+            return entry
+
+        attachments = [_parse_att(node) for node in result if node.tag == "attachment"]
+        parent_attachments = [_parse_att(node) for node in result if node.tag == "parentAttachment"]
+        data: dict = {"reference_id": result.get("referenceId", reference_id), "attachments": attachments}
+        ctrl_extra: dict = {"count": len(attachments)}
+        if result.get("parentReferenceId"):
+            data["parent_reference_id"] = result.get("parentReferenceId", "")
+            data["parent_title"] = result.get("parentTitle", "")
+            data["parent_attachments"] = parent_attachments
+            ctrl_extra["parent_count"] = len(parent_attachments)
+        return {
+            "control": self._control(context, **ctrl_extra),
+            "data": data,
+        }
+
+    def export_attachment(self, reference_id: str, location_id: str, name: str = "attachment",
+                          trigger_cache: bool = True, allow_linked: bool = False):
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,47}", name):
+            raise BridgeError("invalid-artifact-name")
+        data, result, context = self.client.export_attachment(
+            reference_id, location_id, trigger_cache=trigger_cache, allow_linked=allow_linked,
+        )
+        raw_file = result.get("file", "")
+        ext = Path(raw_file).suffix.lower() if raw_file else ".bin"
+        if not re.fullmatch(r"\.[a-z0-9]{1,10}", ext):
+            ext = ".bin"
+        try:
+            artifact = self._artifact(name, ext, data)
+        except OSError as exc:
+            raise BridgeError("attachment-export-failed", "failed-or-unknown", **context) from exc
+        artifact.update({
+            "reference_id": result.get("referenceId", reference_id),
+            "location_id": result.get("locationId", location_id),
+            "storage": result.get("storage", ""),
+            "original_name": result.get("originalName", ""),
+            "cache_triggered": result.get("cacheTriggered") == "true",
+        })
+        return {
+            "control": self._control(context, local_artifact_created=True, cache_triggered=artifact["cache_triggered"]),
+            "data": artifact,
+        }
+
+    @staticmethod
+    def _line_text(ln: dict) -> str:
+        if "text" in ln and isinstance(ln["text"], str):
+            return ln["text"]
+        if "text_base64" in ln and isinstance(ln["text_base64"], str):
+            import base64 as _b64
+            try:
+                return _b64.b64decode(ln["text_base64"]).decode("utf-16-le", errors="replace")
+            except Exception:
+                return ""
+        return ""
+
+    @staticmethod
+    def _attach_margin_numbers(lines: list[dict], *, page_rotation: int = 0) -> tuple[list[dict], str]:
+        """Attach standalone margin-column numbers (e.g. Randnummern '946', '12a') to nearest same-side body lines by y-overlap.
+
+        Skips geometric margin matching on rotated pages (where PDFTron GetBBox returns unrotated coordinates).
+        """
+        if not lines:
+            return lines, ""
+        if page_rotation != 0:
+            return lines, "\n".join(Tools._line_text(ln) for ln in lines)
+        margin_re = re.compile(r"^\d{1,5}[a-z]?\Z")
+        long_lines = [ln for ln in lines if len(Tools._line_text(ln).strip()) >= 12]
+        if not long_lines:
+            return lines, "\n".join(Tools._line_text(ln) for ln in lines)
+        body_x1 = sorted(ln["x1"] for ln in long_lines)[len(long_lines) // 4]
+        body_x2 = sorted(ln["x2"] for ln in long_lines)[(3 * len(long_lines)) // 4]
+        margin_tokens: list[tuple[dict, str]] = []
+        body_lines: list[dict] = []
+        for ln in lines:
+            txt = Tools._line_text(ln).strip()
+            in_left_margin = ln["x2"] <= body_x1 + 8.0
+            in_right_margin = ln["x1"] >= body_x2 - 8.0
+            if margin_re.fullmatch(txt) and (in_left_margin or in_right_margin):
+                side = "left" if in_left_margin and not in_right_margin else "right"
+                margin_tokens.append((ln, side))
+            else:
+                body_lines.append(dict(ln))
+        body_lines.sort(key=lambda ln: (-round((ln["y1"] + ln["y2"]) / 2.0, 1), ln["x1"]))
+        unmatched_tokens: list[dict] = []
+        for tok, side in margin_tokens:
+            ty = (tok["y1"] + tok["y2"]) / 2.0
+            best_idx = None
+            best_score: tuple[int, int, float, float] | None = None
+            for idx, bl in enumerate(body_lines):
+                by = (bl["y1"] + bl["y2"]) / 2.0
+                y_dist = abs(ty - by)
+                y_overlap = min(tok["y2"], bl["y2"]) - max(tok["y1"], bl["y1"])
+                if y_overlap <= 0.0 and y_dist > 6.0:
+                    continue
+                x_dist = abs(bl["x1"] - tok["x2"]) if side == "left" else abs(tok["x1"] - bl["x2"])
+                # Prioritize explicit vertical overlap first, then same-column horizontal proximity (near <= 120pt vs far column), then exact y & x distance.
+                score = (0 if y_overlap > 0.0 else 1, 0 if x_dist <= 120.0 else 1, y_dist, x_dist)
+                if best_score is None or score < best_score:
+                    best_score = score
+                    best_idx = idx
+            if best_idx is not None:
+                existing_rn = body_lines[best_idx].get("margin_number")
+                tok_txt = Tools._line_text(tok).strip()
+                body_lines[best_idx]["margin_number"] = f"{existing_rn}, {tok_txt}" if existing_rn else tok_txt
+            else:
+                unmatched_tokens.append(dict(tok))
+        combined = body_lines + unmatched_tokens
+        combined.sort(key=lambda ln: (-round((ln["y1"] + ln["y2"]) / 2.0, 1), ln["x1"]))
+        rendered = []
+        for bl in combined:
+            rn = bl.get("margin_number")
+            txt = Tools._line_text(bl)
+            rendered.append(f"[Rn. {rn}] {txt}" if rn else txt)
+        return combined, "\n".join(rendered)
+
+    def pdf_extract_text(self, reference_id: str, location_id: str,
+                         start_page: int = 1, end_page: int | None = None,
+                         allow_linked: bool = False, include_lines: bool = False,
+                         merge_margin_numbers: bool = False):
+        want_lines = bool(include_lines or merge_margin_numbers)
+        result, context = self.client.pdf_extract_text(
+            reference_id, location_id, start_page=start_page, end_page=end_page,
+            allow_linked=allow_linked, include_lines=want_lines,
+        )
+        pages = []
+        for node in result:
+            if node.tag != "page":
+                continue
+            text_child = node.find("text")
+            if text_child is not None:
+                text_fields = _named_scalar("text", text_child, context)
+            else:
+                text_fields = _named_scalar("text", node, context)
+            page_rot = int(node.get("rotation", "0") or "0")
+            entry: dict = {
+                "number": int(node.get("number", "0") or "0"),
+                "label": node.get("label", ""),
+                **text_fields,
+            }
+            if page_rot != 0:
+                entry["rotation"] = page_rot
+            if want_lines:
+                parsed_lines = []
+                for ln_node in node.findall("line"):
+                    ln_scalar = _named_scalar("text", ln_node, context)
+                    parsed_lines.append({
+                        "x1": float(ln_node.get("x1", "0") or "0"),
+                        "y1": float(ln_node.get("y1", "0") or "0"),
+                        "x2": float(ln_node.get("x2", "0") or "0"),
+                        "y2": float(ln_node.get("y2", "0") or "0"),
+                        **ln_scalar,
+                    })
+                parsed_lines.sort(key=lambda ln: (-round((ln["y1"] + ln["y2"]) / 2.0, 1), ln["x1"]))
+                if merge_margin_numbers:
+                    merged_lines, rendered_text = self._attach_margin_numbers(parsed_lines, page_rotation=page_rot)
+                    entry["lines"] = merged_lines
+                    entry["text_with_margin_numbers"] = rendered_text
+                else:
+                    entry["lines"] = parsed_lines
+            pages.append(entry)
+        return {
+            "control": self._control(
+                context,
+                total_pages=int(result.get("totalPages", "0") or "0"),
+                start_page=int(result.get("startPage", str(start_page)) or "0"),
+                end_page=int(result.get("endPage", "0") or "0"),
+                truncated=result.get("truncated") == "true",
+                include_lines=want_lines,
+                merge_margin_numbers=bool(merge_margin_numbers),
+            ),
+            "data": {
+                "reference_id": result.get("referenceId", reference_id),
+                "location_id": result.get("locationId", location_id),
+                "pages": pages,
+            },
+        }
+
+    def pdf_search_text(self, reference_id: str, location_id: str, query: str,
+                        start_page: int = 0, end_page: int = 0,
+                        limit: int = 20, allow_linked: bool = False):
+        result, context = self.client.pdf_search_text(
+            reference_id, location_id, query,
+            start_page=start_page, end_page=end_page, limit=limit, allow_linked=allow_linked,
+        )
+        matches = []
+        for node in result:
+            if node.tag != "match":
+                continue
+            entry = {
+                "index": int(node.get("index", "0") or "0"),
+                "page": int(node.get("page", "0") or "0"),
+                "quads": node.get("quads", ""),
+            }
+            txt_node = node.find("text")
+            amb_node = node.find("ambient")
+            if txt_node is not None:
+                entry.update(_named_scalar("text", txt_node, context))
+            if amb_node is not None:
+                entry.update(_named_scalar("ambient", amb_node, context))
+            matches.append(entry)
+        return {
+            "control": self._control(context, match_count=int(result.get("matchCount", str(len(matches))) or "0")),
+            "data": {
+                "reference_id": result.get("referenceId", reference_id),
+                "location_id": result.get("locationId", location_id),
+                "matches": matches,
+            },
+        }
+
+    def list_word_placeholders(
+        self,
+        word_path: str,
+        *,
+        max_level: int = 3,
+        only_with_suffix_or_prefix: bool = False,
+        reference_id: str = "", footnote_id: str = "", footnote_number: int | None = None,
+        footnotes_only: bool = False, limit: int = 100, offset: int = 0,
+    ):
+        from .word_placeholders import extract_word_placeholders_bytes
+
+        if not 1 <= limit <= 500 or offset < 0 or (footnote_number is not None and footnote_number < 0):
+            raise BridgeError("invalid-placeholder-range")
+        word_bytes = self._input(word_path, ".docx", 128 * 1024 * 1024)
+        extracted = extract_word_placeholders_bytes(
+            word_bytes,
+            max_level=max_level,
+            only_with_suffix_or_prefix=only_with_suffix_or_prefix,
+        )
+        filtered = [p for p in extracted["placeholders"]
+                    if (not reference_id or p["reference_id"].casefold() == reference_id.casefold())
+                    and (not (footnotes_only or footnote_id or footnote_number is not None)
+                         or p["location"] == "footnote")
+                    and (not footnote_id or p["note_id"] == footnote_id)
+                    and (footnote_number is None or p["footnote_number"] == footnote_number)]
+        page = filtered[offset:offset + limit]
+        extracted.update(placeholders=page, total=len(filtered), returned=len(page), offset=offset,
+                         limit=limit, has_more=offset + len(page) < len(filtered))
+        return {
+            "control": self._control(local_artifact_created=False),
+            "data": extracted,
+        }
+
+    def plan_chapter_category_diff(self, word_path: str, *, max_level: int = 3):
+        from .word_placeholders import compute_chapter_category_diff, extract_word_placeholders_bytes
+
+        word_bytes = self._input(word_path, ".docx", 128 * 1024 * 1024)
+        extracted = extract_word_placeholders_bytes(word_bytes, max_level=max_level)
+
+        cat_res = self.list_categories_tree_live()
+        existing_by_path: dict[tuple[str, ...], str] = {}
+
+        def _walk_tree(nodes: list[dict], prefix: tuple[str, ...]) -> None:
+            for node in nodes:
+                name = (node.get("name") or "").strip()
+                cid = (node.get("id") or "").strip()
+                if name and cid:
+                    path = (*prefix, name)
+                    existing_by_path[path] = cid
+                    _walk_tree(node.get("children") or [], path)
+
+        _walk_tree(cat_res.get("data", {}).get("categories") or [], ())
+
+        current_ref_cats: dict[str, list[str]] = {}
+        if self.index is not None and self.index.exists():
+            with self.index._connect() as conn:
+                self.index._read_meta(conn)  # Enforce project binding (fail closed!)
+                rows = conn.execute(
+                    "SELECT id, relations_json FROM references_tbl"
+                ).fetchall()
+                for r in rows:
+                    rels = json.loads(r["relations_json"]) if r["relations_json"] else {}
+                    cids = rels.get("category_ids") or []
+                    if cids:
+                        current_ref_cats[r["id"]] = [str(c) for c in cids]
+
+        diff = compute_chapter_category_diff(extracted, existing_by_path, current_ref_cats)
+        return {
+            "control": self._control(local_artifact_created=False),
+            "data": {
+                "max_level": max_level,
+                "outline_paths": extracted["outline_paths"],
+                "placeholder_count": extracted["placeholder_count"],
+                **diff,
+            },
+        }
+
+
+def _named_scalar(field_name: str, node, context) -> dict:
+    scalar = scalar_data(node, context)
+    if scalar["encoding"] == "text":
+        return {field_name: scalar["value"]}
+    return {
+        f"{field_name}_encoding": scalar["encoding"],
+        f"{field_name}_base64": scalar["value_base64"],
+    }
+
+
+def scalar_data(node, context):
+    if len(node):
+        raise BridgeError("non-scalar-response", "failed-or-unknown", **context)
+    value, encoding = node.text or "", node.get("encoding", "")
+    if not encoding:
+        return {"encoding": "text", "value": value}
+    try:
+        if encoding != "base64-utf16le":
+            raise ValueError()
+        raw = base64.b64decode(value, validate=True)
+        if len(raw) % 2 or base64.b64encode(raw).decode() != value:
+            raise ValueError()
+    except ValueError as exc:
+        raise BridgeError("invalid-scalar-encoding", "failed-or-unknown", **context) from exc
+    return {"encoding": encoding, "value_base64": value}
+
+
+ALLOWED_LIVE_TOOLS = frozenset({
+    "bridge_status",
+    "list_references",
+    "get_field",
+    "export_snapshot",
+    "plan_word_chapters",
+    "list_word_placeholders",
+    "plan_chapter_category_diff",
+    "sync_index",
+    "list_categories_tree_live",
+    "list_knowledge_items",
+    "list_organizer",
+    "list_project_entities_live",
+    "get_citation_style",
+    "render_bibliography",
+    "find_citavi_duplicates_live",
+    "lookup_identifier",
+    "export_ris",
+    "list_attachments",
+    "export_attachment",
+    "pdf_extract_text",
+    "pdf_search_text",
+})
+
+
+def invoke(tools: Tools, tool_name: str, /, **arguments):
+    """Explicit allowlist dispatch for read-only live bridge tools."""
+    if tool_name not in ALLOWED_LIVE_TOOLS:
+        raise BridgeError("unknown-tool")
+    execution = Execution()
+    token = current_execution.set(execution)
+    try:
+        return getattr(tools, tool_name)(**arguments)
+    except BridgeError as exc:
+        outcome = "failed-or-unknown" if execution.published and exc.outcome == "rejected-before-publication" else exc.outcome
+        payload = format_error_envelope(
+            exc,
+            outcome=outcome,
+            session=tools.config.session,
+            adapter_read_only=tools.adapter_read_only,
+            extra_context=execution.context,
+            hint_resolver=hint_for_code,
+        )
+        payload["control"]["readScope"] = (
+            "cloud-sdk-cache" if tools.config.project_type == "DesktopCloud" else "local-sdk-state"
+        )
+        return payload
+    except Exception:
+        # Do not expose arbitrary filesystem exception text as operational instructions.
+        return {"control": tools._control(outcome="failed-or-unknown" if execution.published else "rejected-before-publication",
+                                          code="local-processing-error", **execution.context), "data": {}}
+    finally:
+        current_execution.reset(token)
+
+
+def invoke_offline(fn, *, session: str | None = None, adapter_read_only: bool = True):
+    """Execute a local offline/index tool with the same strict control/data contract."""
+    try:
+        ctrl, data = fn()
+        return {
+            "control": {
+                "outcome": "success",
+                "adapter_read_only": adapter_read_only,
+                "remoteVerified": False,
+                "session": session,
+                **ctrl,
+            },
+            "data": data,
+        }
+    except BridgeError as exc:
+        return format_error_envelope(
+            exc,
+            session=session,
+            adapter_read_only=adapter_read_only,
+            hint_resolver=hint_for_code,
+        )
+    except Exception:
+        return {
+            "control": {
+                "outcome": "rejected-before-publication",
+                "code": "local-processing-error",
+                "session": session,
+                "adapter_read_only": adapter_read_only,
+                "remoteVerified": False,
+            },
+            "data": {},
+        }
