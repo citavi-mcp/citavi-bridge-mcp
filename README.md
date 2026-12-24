@@ -57,7 +57,7 @@ Auch dafür reicht `search,analysis`. [Alle Werkzeuggruppen](docs/WERKZEUGE.md).
 
 **Schreibfreigabe** startet immer auf **Nein**. **Bis zum Speichern** gilt für einen geprüften Vorgang bis zum Speichern oder Neuabgleich. **Ganze Sitzung** erlaubt mehrere Vorgänge bis zum Schliessen. Bei einem Fehler kann die Brücke die Freigabe früher zurücksetzen und nennt den Grund. Bei **PDF-Inhalte** kannst du jederzeit zwischen Aufträgen **Freigeben** oder **Ausschalten** wählen. Die zusätzliche Offline-Freigabe bleibt freiwillig und endet nach spätestens 24 Stunden.
 
-**Vor jeder Änderung zeigt das Brückenfenster den ganzen Plan** mit alten und neuen Werten. Erst dein Klick auf **Anwenden** führt ihn aus. Ohne Antwort innert zwei Minuten, mit **Abbrechen** oder mit **Esc** ändert sich nichts, und die Schreibfreigabe steht wieder auf **Nein**. Bis zu zehn Importe können gemeinsam erscheinen und brauchen dann nur eine Antwort.
+Mit der Schreibfreigabe führt die KI geprüfte Pläne ohne weitere Rückfrage aus. Setze das Häkchen **Jede Änderung einzeln bestätigen**, wenn du jeden Plan zuerst sehen willst. Dann zeigt das Brückenfenster alle alten und neuen Werte und wartet auf deinen Klick auf **Anwenden**. Ohne Antwort innert zwei Minuten, mit **Abbrechen** oder mit **Esc** ändert sich nichts, und die Schreibfreigabe steht wieder auf **Nein**. Bis zu zehn Importe können gemeinsam erscheinen und brauchen dann nur eine Antwort. Das Häkchen ist am Anfang aus, und das Fenster merkt sich deine Wahl. Vor dem Löschen eines Anhangs, dem Aufheben einer Speichersperre und dem Schreiben mit einer ungeprüften Citavi-Version fragt es immer.
 
 **PDF-Inhalte** sind zu Sitzungsbeginn gesperrt. Auch der binäre Export eines Anhangs, Markierungen mit PDF-Zugriff und neue Sicherungen mit Dateien brauchen die Freigabe. Bereits als Zitat oder Notiz erfasster Text kann weiterhin in Suchergebnissen erscheinen. Ausgaben können an den Anbieter deines KI-Clients gelangen.
 
@@ -71,7 +71,7 @@ Nenne die Versionen von Citavi und der Brücke, die Startvariante, den Modus und
 
 ## Entwicklung und Betrieb
 
-Version **1.1.0** bindet [citavi-file-bridge](https://github.com/citavi-mcp/citavi-file-bridge/tree/bruecke-10.1-v1.1.0) mit dem Planformat `10.1-rc15` ein. Die genaue Herkunft steht im [Brückenmanifest](docs/BRIDGE-HERKUNFT.json).
+Version **1.2.0** bindet [citavi-file-bridge](https://github.com/citavi-mcp/citavi-file-bridge/tree/bruecke-10.1-v1.2.0) mit dem Planformat `10.1-rc15` ein. Die genaue Herkunft steht im [Brückenmanifest](docs/BRIDGE-HERKUNFT.json).
 
 [Agentenanleitung](AGENTS.md) · [Portable Einrichtung](PORTABLE.md) · [Pakete bauen](distribution/README.md) · [Neu aufsetzen und sichern](docs/WIEDERAUFBAU.md) · [Neuerungen und frühere Versionen](docs/HISTORIE.md)
 

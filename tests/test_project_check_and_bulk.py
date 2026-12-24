@@ -307,7 +307,7 @@ class ProjectCheckAndBulkTests(unittest.IsolatedAsyncioTestCase):
             r2 = await client.call_tool("check_project", {})
             self.assertFalse(r2.is_error, r2.content)
             self.assertTrue(r2.structured_content["control"].get("auto_synced"))
-            self.assertNotIn("modules", r2.structured_content["control"]["adapter_code"])
+            self.assertNotIn("adapter_code", r2.structured_content["control"])
             summary = r2.structured_content["data"]["summary"]
             self.assertEqual(summary["total_references"], 700)
             self.assertEqual(summary["by_category"]["duplicate"], 2)
@@ -320,7 +320,7 @@ class ProjectCheckAndBulkTests(unittest.IsolatedAsyncioTestCase):
             r3 = await client.call_tool("list_references_full", {"limit": 750})
             self.assertFalse(r3.is_error, r3.content)
             self.assertNotIn("auto_synced", r3.structured_content["control"])
-            self.assertNotIn("modules", r3.structured_content["control"]["adapter_code"])
+            self.assertNotIn("adapter_code", r3.structured_content["control"])
             self.assertEqual(r3.structured_content["control"]["total"], 700)
             self.assertEqual(len(r3.structured_content["data"]["references"]), 700)
 

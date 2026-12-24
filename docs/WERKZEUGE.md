@@ -12,7 +12,7 @@ Die 86 Werkzeugnamen verteilen sich auf den laufenden Host und die Ersteinrichtu
 | Ein PDF durchsuchen | `list_attachments` → PDF-Freigabe im Brückenfenster prüfen → `pdf_search_text` mit Titel-ID, Anhangs-ID und Suchwort → Freigabe wieder ausschalten |
 | Personen zuordnen | `list_project_entities` → bei fehlender Person `prepare_create_person` → Plan prüfen, anwenden und speichern → zurückgegebene ID in `prepare_replace_reference_persons` verwenden |
 
-**Schreiben** benötigt `write`, einen schreibfähigen Verbindungsmodus und eine lokale Freigabe. Die Beschreibungen der `prepare_*`-Werkzeuge nennen das Ziel des Plans. Erst `apply_write_plan` führt ihn aus. Dabei zeigt das Brückenfenster alle alten und neuen Werte und wartet bis zu zwei Minuten auf die Bestätigung der Person. Danach `save_project` mit demselben Hash aufrufen. `run_pdf_import_batch` führt diese Schritte selbst aus. `setup_rebind` kann die lokale Konfiguration auch bei einer Leseverbindung ändern.
+**Schreiben** benötigt `write`, einen schreibfähigen Verbindungsmodus und eine lokale Freigabe. Die Beschreibungen der `prepare_*`-Werkzeuge nennen das Ziel des Plans. Erst `apply_write_plan` führt ihn aus. Ist im Brückenfenster **Jede Änderung einzeln bestätigen** gesetzt, zeigt es vorher alle alten und neuen Werte und wartet bis zu zwei Minuten auf die Person. Vor dem Löschen eines Anhangs fragt es immer. Danach `save_project` mit demselben Hash aufrufen. `run_pdf_import_batch` führt diese Schritte selbst aus. `setup_rebind` kann die lokale Konfiguration auch bei einer Leseverbindung ändern.
 
 **PDF-Schutz** wirkt ab 0.10.0 in Citavi. Die Werkzeuggruppe `pdf` allein gestattet keinen Zugriff. Bei `pdf-read-disabled` die Entscheidung der Person am Bildschirm respektieren. Bereits in Citavi erfasste Zitate, Notizen, Metadaten und lokale Kopien sind separat zu schützen.
 
@@ -129,7 +129,7 @@ Die Tabellen nennen die technisch erforderlichen Argumente und die optionalen Na
 | `prepare_import_record` | Titel anlegen oder PDF an bestehenden Titel anhängen. | `reference_type` | `fields`, `authors`, `editors`, `publisher`, `periodical`, `periodical_issn`, `series`, `parent_reference_id`, `parent_expected_title`, `parent_expected_isbn`, `pdf_path`, `pdf_sha256`, `pdf_notes`, `existing_id`, `metadata_only`, `allow_new_despite`, `allow_new_reason`, `name` |
 | `prepare_remove_attachment` | Gezieltes Entfernen eines Anhangs mit expliziter Bestätigung vorbereiten. | `reference_id`, `location_id`, `expected_uri`, `confirm_delete` | `expected_sha256`, `name` |
 | `run_pdf_import_batch` | Führt bis zu zehn Importe jeweils mit eigener Anwendung und Speicherung aus. Das Brückenfenster zeigt alle gemeinsam und fragt einmal. Bei Fehlern den Bericht prüfen. | `items` | `archive_evidence_path` |
-| `describe_write_schemas` | Zulässige Operationen, Feldnamen, Grenzen und Beispiel-XML nachschlagen. | – | `operation` |
+| `describe_write_schemas` | Ohne `operation` zulässige Operationen und Feldnamen nachschlagen, mit `operation` Schema und Beispiel dieser einen Operation. | – | `operation` |
 
 ## Zitate, Aufgaben und Verweise · write
 
@@ -155,10 +155,10 @@ Die Tabellen nennen die technisch erforderlichen Argumente und die optionalen Na
 | `create_archive` | Projektarchiv einschliesslich Anhängen erstellen. Erfordert PDF-Freigabe und Schreibfreigabe. | – | – |
 | `verify_archive_evidence` | Archiv und Vergleichsstand auf einen verwendbaren Sicherheitsbeleg prüfen. | – | `archive_path`, `snapshot_or_plan_path`, `output_path` |
 | `prepare_undo` | Rücknahme eines unterstützten Vorgangs anhand der nativen Auftrags-ID planen. | `undo_operation`, `undo_request_id` | `original_session_token`, `name` |
-| `apply_write_plan` | Geprüften Plan nach Bestätigung im Brückenfenster ausführen. `user-declined` heisst nicht bestätigt und nichts geändert. Bei Uploads ist bereits eine interne SDK-Speicherung möglich. | `plan_path`, `expected_plan_sha256` | `archive_evidence_path` |
+| `apply_write_plan` | Geprüften Plan ausführen. Bei `confirmation=each-plan` und immer beim Löschen eines Anhangs fragt vorher das Brückenfenster. `user-declined` heisst nicht bestätigt und nichts geändert. Bei Uploads ist bereits eine interne SDK-Speicherung möglich. | `plan_path`, `expected_plan_sha256` | `archive_evidence_path` |
 | `save_project` | Den angewendeten Stand mit dem gebundenen Plan-Hash speichern. | `plan_sha256` | `archive_evidence_path` |
 | `compare_write_state` | Aktuellen Zustand mit dem letzten Prüfpunkt vergleichen. Bei Zuordnungen zeigen changed_sections und links die Eltern-ID sowie die Werte vorher und nachher. | – | – |
-| `rebaseline_write_state` | Ohne Pfad mit PDF- und Schreibfreigabe die Sicherung mit Anhängen im Hintergrund starten. Bei running mit bridge_status abfragen. Der Start allein bestätigt keinen Neuabgleich. Bei Abweichungen fragt das Brückenfenster nach. | – | `archive_evidence_path`, `clear_permanent_save_block`, `keep_previous_archives` |
+| `rebaseline_write_state` | Ohne Pfad mit PDF- und Schreibfreigabe die Sicherung mit Anhängen im Hintergrund starten. Bei running mit bridge_status abfragen. Der Start allein bestätigt keinen Neuabgleich. Vor dem Aufheben einer Speichersperre fragt das Brückenfenster immer, bei Abweichungen nur mit `confirmation=each-plan`. | – | `archive_evidence_path`, `clear_permanent_save_block`, `keep_previous_archives` |
 
 ## Einrichtung · Standardhost und Einrichtungsmodus
 

@@ -2,7 +2,7 @@
 
 > **Inoffizielle Erweiterung** · Citavi Bridge wird unabhängig von Lumivero entwickelt. Es besteht keine Partnerschaft mit dem Hersteller von Citavi. Eine offizielle Unterstützung oder Empfehlung durch Lumivero liegt nicht vor.
 
-**Citavi Bridge 1.1.0 · Citavi 7.5 für Windows · Juristische Forschung**
+**Citavi Bridge 1.2.0 · Citavi 7.5 für Windows · Juristische Forschung**
 
 «Habe ich beim Basler Kommentar zum ZGB überall Jahr und Auflage eingetragen?» Für eine solche Prüfliste reichen die Literaturangaben. Beginne mit einem unkritischen Beispielprojekt. Die Brücke lässt Änderungen und PDF-Inhalte zunächst gesperrt.
 
@@ -35,7 +35,7 @@ Für den Start brauchst du Citavi 7.5 auf Windows, Claude Desktop und [uv](https
 
 **Schreibfreigabe** startet immer auf **Nein**. **Bis zum Speichern** gilt für einen geprüften Vorgang bis zum Speichern oder Neuabgleich. **Ganze Sitzung** erlaubt mehrere Vorgänge bis zum Schliessen. Bei einem Fehler kann die Brücke die Freigabe früher zurücksetzen und nennt den Grund. Bei **PDF-Inhalte** kannst du jederzeit zwischen Aufträgen **Freigeben** oder **Ausschalten** wählen. Die zusätzliche Offline-Freigabe bleibt freiwillig und endet nach spätestens 24 Stunden.
 
-**Vor jeder Änderung zeigt das Brückenfenster den ganzen Plan** mit alten und neuen Werten. Erst dein Klick auf **Anwenden** führt ihn aus. Ohne Antwort innert zwei Minuten, mit **Abbrechen** oder mit **Esc** ändert sich nichts, und die Schreibfreigabe steht wieder auf **Nein**. Bis zu zehn Importe können gemeinsam erscheinen und brauchen dann nur eine Antwort.
+Mit der Schreibfreigabe führt die KI geprüfte Pläne ohne weitere Rückfrage aus. Setze das Häkchen **Jede Änderung einzeln bestätigen**, wenn du jeden Plan zuerst sehen willst. Dann zeigt das Brückenfenster alle alten und neuen Werte und wartet auf deinen Klick auf **Anwenden**. Ohne Antwort innert zwei Minuten, mit **Abbrechen** oder mit **Esc** ändert sich nichts, und die Schreibfreigabe steht wieder auf **Nein**. Bis zu zehn Importe können gemeinsam erscheinen und brauchen dann nur eine Antwort. Das Häkchen ist am Anfang aus, und das Fenster merkt sich deine Wahl. Vor dem Löschen eines Anhangs, dem Aufheben einer Speichersperre und dem Schreiben mit einer ungeprüften Citavi-Version fragt es immer.
 
 ## Welchen Ordner brauche ich?
 
@@ -82,7 +82,7 @@ Bei Schema 4 und erwartetem Schema 5 bitte die KI um `sync_index`. Dafür muss d
 
 ## Neuabgleich mit automatischer Sicherung
 
-Prüfe zuerst mit `compare_write_state`, ob die Änderungen beabsichtigt sind. Lass die Brücke offen. Gib bei Bedarf PDF-Inhalte für die vollständige Sicherung frei und wähle die passende Schreibfreigabe. Bitte die KI, `rebaseline_write_state` ohne Pfad aufzurufen. Weicht das Projekt vom letzten geprüften Stand ab, zeigt das Brückenfenster die Unterschiede und wartet auf deine Bestätigung.
+Prüfe zuerst mit `compare_write_state`, ob die Änderungen beabsichtigt sind. Lass die Brücke offen. Gib bei Bedarf PDF-Inhalte für die vollständige Sicherung frei und wähle die passende Schreibfreigabe. Bitte die KI, `rebaseline_write_state` ohne Pfad aufzurufen. Mit dem Häkchen **Jede Änderung einzeln bestätigen** zeigt das Brückenfenster Abweichungen vom letzten geprüften Stand und wartet auf deine Bestätigung.
 
 Bei `running` ist der Auftrag gestartet und nennt unter `data.archives_to_prune_on_success` vorab die älteren automatischen Sicherungen, die bei Erfolg **endgültig gelöscht** werden (nicht in den Papierkorb). Standardmässig behält die Brücke neben der neuen Sicherung das letzte vorherige automatische Archiv (`keep_previous_archives=1`, konfigurierbar von `0` bis `10`). Manuell benannte, neuere und projektfremde Sicherungen werden nie angefasst. Frage mit `bridge_status` nach Phase und Dauer unter `data.rebaseline_job`. Ein erneuter Start mit denselben Optionen während des Laufs liefert dieselbe Auftragsnummer. Das Ergebnis unter `result` und das Audit-Ereignis `rebaseline-result` nennen die tatsächlich gelöschten Dateinamen unter `pruned_old_archives`. Erst nach `completed` und mit `write_ready=true` weiterschreiben. Bei `failed` oder `interrupted` zuerst den Projektstand prüfen. Nach einem Adapterneustart kann die Brücke in derselben Citavi-Sitzung ein höchstens fünf Minuten altes Archiv nach vollständiger Prüfung gegen einen frischen, identischen Snapshot wiederverwenden.
 
@@ -94,7 +94,7 @@ Bei `running` ist der Auftrag gestartet und nennt unter `data.archives_to_prune_
 4. Die einmalige Aktualisierung der Werkzeugliste ist nötig, wenn Claude noch die fünf Einrichtungswerkzeuge anzeigt. Der laufende Einrichtungsprozess kann die vollständigen Werkzeuge erst nach einem Neustart anbieten. Schalte die Erweiterung einmal aus und ein oder starte Claude Desktop neu. Bei normalen Sitzungen entfällt das.
 5. Prüfe `bridge_status` und **Verbunden**. Bei abweichenden Versionen zuerst beide Komponenten abgleichen. Bei einer Sperre kein zweites Apply auslösen. `Diagnose kopieren` liefert nur den technischen Zustand. Prüfe vor dem Weitergeben trotzdem den kopierten Text.
 
-[Werkzeuge](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.1.0/docs/WERKZEUGE.md) · [Freigaben](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.1.0/docs/ZUGRIFF.md)
+[Werkzeuge](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.2.0/docs/WERKZEUGE.md) · [Freigaben](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.2.0/docs/ZUGRIFF.md)
 
 ## Optional im Add-on · In Citavi weiterarbeiten
 

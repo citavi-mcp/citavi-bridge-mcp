@@ -122,7 +122,8 @@ class BatchContract(unittest.IsolatedAsyncioTestCase):
         for item in schema["example"]["items"]:
             build_import_record_proposal(**item)
         overview = await describe()
-        self.assertEqual(overview["workflows"][TOOL]["item_schema"], schema["item_schema"])
+        self.assertNotIn("item_schema", str(overview))
+        self.assertIn("operation", overview["next_step"])
         self.assertIn(TOOL, overview["valid_operations"])
 
     async def test_thesis_existing_and_new_types(self):

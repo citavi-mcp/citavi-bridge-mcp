@@ -185,6 +185,8 @@ class Tools:
                              save_pending=result.get("savePending") == "true", write_selected=selected)
         extra_control.update(write_guidance(extra_control, self.adapter_read_only,
                                             result.get("safetyMissing") != "false"))
+        if result.get("confirmation") in {"each-plan", "off"}:
+            extra_control["confirmation"] = result.get("confirmation")
         data: dict = {"project_name": result.get("name"), "project_type": result.get("type"), "total": total}
         version = result.get("citaviVersion", "")
         if re.fullmatch(r"[0-9]{1,5}(\.[0-9]{1,5}){1,3}", version):

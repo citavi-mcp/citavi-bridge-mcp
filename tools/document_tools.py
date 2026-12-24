@@ -20,7 +20,7 @@ Die 86 Werkzeugnamen verteilen sich auf den laufenden Host und die Ersteinrichtu
 | Ein PDF durchsuchen | `list_attachments` → PDF-Freigabe im Brückenfenster prüfen → `pdf_search_text` mit Titel-ID, Anhangs-ID und Suchwort → Freigabe wieder ausschalten |
 | Personen zuordnen | `list_project_entities` → bei fehlender Person `prepare_create_person` → Plan prüfen, anwenden und speichern → zurückgegebene ID in `prepare_replace_reference_persons` verwenden |
 
-**Schreiben** benötigt `write`, einen schreibfähigen Verbindungsmodus und eine lokale Freigabe. Die Beschreibungen der `prepare_*`-Werkzeuge nennen das Ziel des Plans. Erst `apply_write_plan` führt ihn aus. Dabei zeigt das Brückenfenster alle alten und neuen Werte und wartet bis zu zwei Minuten auf die Bestätigung der Person. Danach `save_project` mit demselben Hash aufrufen. `run_pdf_import_batch` führt diese Schritte selbst aus. `setup_rebind` kann die lokale Konfiguration auch bei einer Leseverbindung ändern.
+**Schreiben** benötigt `write`, einen schreibfähigen Verbindungsmodus und eine lokale Freigabe. Die Beschreibungen der `prepare_*`-Werkzeuge nennen das Ziel des Plans. Erst `apply_write_plan` führt ihn aus. Ist im Brückenfenster **Jede Änderung einzeln bestätigen** gesetzt, zeigt es vorher alle alten und neuen Werte und wartet bis zu zwei Minuten auf die Person. Vor dem Löschen eines Anhangs fragt es immer. Danach `save_project` mit demselben Hash aufrufen. `run_pdf_import_batch` führt diese Schritte selbst aus. `setup_rebind` kann die lokale Konfiguration auch bei einer Leseverbindung ändern.
 
 **PDF-Schutz** wirkt ab 0.10.0 in Citavi. Die Werkzeuggruppe `pdf` allein gestattet keinen Zugriff. Bei `pdf-read-disabled` die Entscheidung der Person am Bildschirm respektieren. Bereits in Citavi erfasste Zitate, Notizen, Metadaten und lokale Kopien sind separat zu schützen.
 
@@ -97,7 +97,7 @@ prepare_attach_epub|EPUB mit SHA-256 an einen vorhandenen Titel anhängen.
 prepare_import_record|Titel anlegen oder PDF an bestehenden Titel anhängen.
 prepare_remove_attachment|Gezieltes Entfernen eines Anhangs mit expliziter Bestätigung vorbereiten.
 run_pdf_import_batch|Führt bis zu zehn Importe jeweils mit eigener Anwendung und Speicherung aus. Das Brückenfenster zeigt alle gemeinsam und fragt einmal. Bei Fehlern den Bericht prüfen.
-describe_write_schemas|Zulässige Operationen, Feldnamen, Grenzen und Beispiel-XML nachschlagen.
+describe_write_schemas|Ohne `operation` zulässige Operationen und Feldnamen nachschlagen, mit `operation` Schema und Beispiel dieser einen Operation.
 Zitate, Aufgaben und Verweise · write
 prepare_create_knowledge_item|Zitat oder Gedanken anlegen. Eine PDF-Markierung erfordert PDF-Freigabe.
 prepare_update_knowledge_item|Bestehendes Wissenselement ändern.
@@ -115,10 +115,10 @@ Sichern und anwenden · write
 create_archive|Projektarchiv einschliesslich Anhängen erstellen. Erfordert PDF-Freigabe und Schreibfreigabe.
 verify_archive_evidence|Archiv und Vergleichsstand auf einen verwendbaren Sicherheitsbeleg prüfen.
 prepare_undo|Rücknahme eines unterstützten Vorgangs anhand der nativen Auftrags-ID planen.
-apply_write_plan|Geprüften Plan nach Bestätigung im Brückenfenster ausführen. `user-declined` heisst nicht bestätigt und nichts geändert. Bei Uploads ist bereits eine interne SDK-Speicherung möglich.
+apply_write_plan|Geprüften Plan ausführen. Bei `confirmation=each-plan` und immer beim Löschen eines Anhangs fragt vorher das Brückenfenster. `user-declined` heisst nicht bestätigt und nichts geändert. Bei Uploads ist bereits eine interne SDK-Speicherung möglich.
 save_project|Den angewendeten Stand mit dem gebundenen Plan-Hash speichern.
 compare_write_state|Aktuellen Zustand mit dem letzten Prüfpunkt vergleichen. Bei Zuordnungen zeigen changed_sections und links die Eltern-ID sowie die Werte vorher und nachher.
-rebaseline_write_state|Ohne Pfad mit PDF- und Schreibfreigabe die Sicherung mit Anhängen im Hintergrund starten. Bei running mit bridge_status abfragen. Der Start allein bestätigt keinen Neuabgleich. Bei Abweichungen fragt das Brückenfenster nach.
+rebaseline_write_state|Ohne Pfad mit PDF- und Schreibfreigabe die Sicherung mit Anhängen im Hintergrund starten. Bei running mit bridge_status abfragen. Der Start allein bestätigt keinen Neuabgleich. Vor dem Aufheben einer Speichersperre fragt das Brückenfenster immer, bei Abweichungen nur mit `confirmation=each-plan`.
 Einrichtung · Standardhost und Einrichtungsmodus
 setup_status|Bindung, verfügbaren Modus und nötige Updates ermitteln.
 setup_rebind|Bindung oder Modus ausdrücklich ändern. Für den Originalmodus ist eine zusätzliche Bestätigung nötig.

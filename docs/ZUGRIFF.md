@@ -32,9 +32,17 @@ Die Freigabe gilt für **alle erreichbaren Anhänge der Sitzung**. Schalte sie n
 
 ## Wer bestätigt eine Änderung?
 
-Nur die Person vor dem Bildschirm. Das Brückenfenster zeigt vor jedem Plan alle alten und neuen Werte und wartet höchstens zwei Minuten auf den Klick auf **Anwenden**. Die Schaltfläche wird erst aktiv, wenn die Liste bis zum Ende gelesen ist, und die Eingabetaste löst sie nie aus. Kein MCP-Auftrag kann die Antwort geben. Ohne Bestätigung meldet die Brücke `user-declined` und hat nichts geändert. Der Adapter wiederholt den Auftrag nicht.
+Das entscheidet nur die Person vor dem Bildschirm, im Brückenfenster. Kein MCP-Auftrag kann die Schreibfreigabe, die Option oder die Antwort setzen.
 
-`run_pdf_import_batch` zeigt alle Einträge in einer gemeinsamen Frage. Ein Eintrag gilt nur als bestätigt, wenn sein Plan genau dem gezeigten entspricht und dazwischen nichts anderes geschah. Sonst fragt das Fenster erneut. Auch ein Neuabgleich mit Abweichungen und das Aufheben einer Speichersperre brauchen eine Bestätigung. Ein Programm, das unter deinem Windows-Konto Fenster bedienen kann, hält die Anzeige nicht auf.
+| Einstellung | Wirkung |
+| --- | --- |
+| Häkchen **Jede Änderung einzeln bestätigen** aus (am Anfang) | Geprüfte Pläne laufen mit der Schreibfreigabe ohne weitere Rückfrage. |
+| Häkchen gesetzt | Vor jedem Plan zeigt das Fenster alle alten und neuen Werte und wartet höchstens zwei Minuten auf den Klick auf **Anwenden**. Die Schaltfläche wird erst aktiv, wenn die Liste bis zum Ende gelesen ist, und die Eingabetaste löst sie nie aus. Auch ein Neuabgleich mit Abweichungen fragt nach. |
+| Immer | Das Fenster fragt, bevor ein Anhang gelöscht oder eine Speichersperre aufgehoben wird, und einmal je Sitzung vor dem Schreiben mit einer ungeprüften Citavi-Version. |
+
+Das Fenster merkt sich das Häkchen für die nächste Sitzung. `bridge_status` meldet es als `control.confirmation` mit `each-plan` oder `off`. Ohne Bestätigung meldet die Brücke `user-declined` und hat nichts geändert. Der Adapter wiederholt den Auftrag nicht.
+
+Ist das Häkchen gesetzt, zeigt `run_pdf_import_batch` alle Einträge in einer gemeinsamen Frage. Ein Eintrag gilt nur als bestätigt, wenn sein Plan genau dem gezeigten entspricht und dazwischen nichts anderes geschah. Sonst fragt das Fenster erneut. Ein Programm, das unter deinem Windows-Konto Fenster bedienen kann, hält die Anzeige nicht auf.
 
 ## Grenzen
 

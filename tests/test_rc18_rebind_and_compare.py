@@ -175,6 +175,11 @@ class OperationalRebindAcceptanceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(st["data"]["project_name"], "CitaviBridgeTest-C5-Matrix")
             self.assertEqual(st["data"]["cloud_id"], WRONG_CID)
             self.assertEqual(st["data"]["write_mode"], "CloudTestWrites")
+            # A status tool keeps the trace values, and verbose adds the checksum of every module.
+            self.assertLessEqual({"session", "write_mode"}, set(st["control"]))
+            self.assertEqual(set(st["control"]["adapter_code"]), {"version", "sha256"})
+            full = (await client.call_tool("setup_status", {"verbose": True})).structured_content
+            self.assertIn("server.py", full["control"]["adapter_code"]["modules"])
 
             # 4. bridge_status detects project-cloud-id-mismatch with BOTH IDs + setup_rebind hint (untrusted name kept in data only)
             bs_err = await client.call_tool("bridge_status", {})
@@ -1091,7 +1096,7 @@ class OperationalRebindAcceptanceTests(unittest.IsolatedAsyncioTestCase):
         srv_aud = host.build_server(conn, root=REPO, probe=_alive, toolsets="core")
         audit_files = sorted((conn / "Logs" / "Clients").glob("*/audit.ndjson"), key=lambda p: p.stat().st_mtime_ns)
         latest_audit = audit_files[-1]
-        audit_mw = srv_aud.middleware[0]
+        audit_mw = srv_aud.middleware[1]  # The outermost one only shortens answers.
         class _DummyCtx:
             method = "initialize"
             params = {"clientInfo": {"name": "test"}}

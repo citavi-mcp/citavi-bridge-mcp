@@ -88,6 +88,8 @@ class PortableIntegration(unittest.IsolatedAsyncioTestCase):
             tool_results=[r for r in rows if r['event']=='tool-result']
             self.assertEqual(4,len(tool_results))
             self.assertTrue(all(r['session']==config.session for r in tool_results[:3]))
+            # The answers no longer carry these numbers, the log still does.
+            self.assertEqual(len({r['request_id'] for r in tool_results[:3] if r['request_id']}),3)
             names.update(r['data']['self_reported_client']['name'] for r in rows if r['event']=='client-observed')
             self.assertNotIn('a\\r\\nb',log.read_text())
         self.assertEqual(names,{'synthetic-code-host','synthetic-desktop-host'})

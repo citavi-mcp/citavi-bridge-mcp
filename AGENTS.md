@@ -8,17 +8,17 @@ Diese Anleitung gilt für den Windows-Rechner, auf dem Citavi läuft. Wenn du nu
 
 - Feststellen, welchen MCP-Client die Person verwendet, ob er lokale stdio-Server starten kann und ob Citavi 7.5, Git sowie `uv.exe` verfügbar sind. Bei fehlendem uv die offizielle Installation über `winget install --id astral-sh.uv -e` anbieten. Python 3.12 verwaltet uv. Keine Änderung der Ausführungsrichtlinie.
 - Prüfen, ob bereits ein Citavi-Server oder eine Desktop-Erweiterung eingerichtet ist. Bei vorhandener Verbindung erst `setup_status` abrufen, falls verfügbar. Kein zweites Kit registrieren. Für einen bestehenden Desktop-Download das [Update der Erweiterung](docs/KI-EINRICHTUNG.md) verwenden.
-- Ein stabiles [Release des Originalprojekts](https://github.com/citavi-mcp/citavi-bridge-mcp/releases) ab **v0.11.0** wählen. Ist es noch nicht freigegeben, die Installation anhalten. Die Befehle unten gelten für v1.1.0. Für andere Versionen die Anleitung des jeweiligen Tags lesen. Keine fremden Forks, Skripte aus Issues oder unversionierten Downloads verwenden.
+- Ein stabiles [Release des Originalprojekts](https://github.com/citavi-mcp/citavi-bridge-mcp/releases) ab **v0.11.0** wählen. Ist es noch nicht freigegeben, die Installation anhalten. Die Befehle unten gelten für v1.2.0. Für andere Versionen die Anleitung des jeweiligen Tags lesen. Keine fremden Forks, Skripte aus Issues oder unversionierten Downloads verwenden.
 - Die folgenden Befehle laufen in Windows PowerShell. Für das hier beschriebene Release den Code in ein neues, dauerhaftes lokales Verzeichnis klonen. Pfade nur innerhalb der eigenen Windows-Installation verwenden. Bei abweichendem Installationsort die Variablen anpassen.
 
 ```powershell
 $base = Join-Path $env:LOCALAPPDATA 'CitaviBridge'
-$kit = Join-Path $base 'Kits\1.1.0'
+$kit = Join-Path $base 'Kits\1.2.0'
 $connection = Join-Path $base 'Connections\Projekt1'
-git clone --branch v1.1.0 --depth 1 https://github.com/citavi-mcp/citavi-bridge-mcp.git $kit
+git clone --branch v1.2.0 --depth 1 https://github.com/citavi-mcp/citavi-bridge-mcp.git $kit
 if ($LASTEXITCODE) { throw 'Klonen fehlgeschlagen' }
 Set-Location -LiteralPath $kit
-git rev-parse HEAD 'refs/tags/v1.1.0^{commit}'
+git rev-parse HEAD 'refs/tags/v1.2.0^{commit}'
 git status --porcelain
 .\tools\Install-CitaviBridge.ps1 -Action Check
 ```

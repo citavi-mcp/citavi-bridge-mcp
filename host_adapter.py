@@ -1194,7 +1194,7 @@ def build_server(connection, identity=None, machine=None, *, root=ROOT, probe=No
                    request_id=control.get("request_id"), attempt_id=control.get("attempt_id"))
         return reply
 
-    server.middleware.insert(0, audit)
+    server.middleware.insert(1, audit)  # Inside short_answers: the log keeps session and request number.
     return server
 
 

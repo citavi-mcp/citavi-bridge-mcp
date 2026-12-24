@@ -6,7 +6,7 @@ Aktuell empfohlen ist v9.3; v9.2 bleibt nur mit explizit darauf gebundener `impl
 
 Fehler verlangen genau ein skalares `<error>`-Kind; kein Attributfallback. Unerwartete Verarbeitungsfehler behalten pro Aufruf den tatsächlich veröffentlichten Auftragskontext. Fehler vor atomarer Publikation werden davon unterschieden. Unbekannte/fehlende/falsch typisierte Toolargumente werden vor Ausführung verworfen. Ausgabeschemata sind vorhanden.
 
-Word-Vorprüfung dekomprimiert und CRC-prüft alle vom Planer gelesenen XML-Teile vor einem Snapshotauftrag. Validator und Planer verwenden dieselben UTF-8-Bytes. Vollständige temporäre Word-/Snapshotkopien entfallen. Pläne enthalten Snapshotquelle und gegebenenfalls Request-/Attempt-/Session-IDs. Importierte Moduldateihashes erscheinen unter `control.adapter_code`; Host und privater Binder starten gelockt über uv. uvx bleibt unterstützt, nutzt das Lockfile aber nicht automatisch.
+Word-Vorprüfung dekomprimiert und CRC-prüft alle vom Planer gelesenen XML-Teile vor einem Snapshotauftrag. Validator und Planer verwenden dieselben UTF-8-Bytes. Vollständige temporäre Word-/Snapshotkopien entfallen. Pläne enthalten Snapshotquelle und gegebenenfalls Request-/Attempt-/Session-IDs. Importierte Moduldateihashes nennt `bridge_status` mit `verbose=true` unter `control.adapter_code`; Host und privater Binder starten gelockt über uv. uvx bleibt unterstützt, nutzt das Lockfile aber nicht automatisch.
 
 Die folgende Beschreibung der Protokollgrundlage gilt mit diesen Ergänzungen. Die alte Beschränkung ausschließlich auf Implementierung 9.2 ist überholt; exakte Versionsbindung und alle übrigen Sperren bleiben bestehen.
 
@@ -30,7 +30,13 @@ Die Betriebsumgebung für echte Citavi-Interoperabilität ist Windows. Der dorti
 
 ## Ergebnisse
 
-Jedes Werkzeug liefert `structuredContent` und eine JSON-Textdarstellung mit denselben Daten. `control.outcome=success` kennzeichnet bestätigte Ausführung des Leseauftrags beziehungsweise erfolgreiche lokale Planung. Fehler setzen zusätzlich das MCP-Feld `isError=true`.
+Jedes Werkzeug liefert `structuredContent` und eine JSON-Textdarstellung mit denselben Daten. Damit Antworten wenig Tokens brauchen, gilt für erfolgreiche Aufrufe:
+
+- Lesende Werkzeuge lassen leere Felder in Listeneinträgen und in `get_reference_detail` weg. **Ein fehlendes Feld ist leer.** Leere Ergebnislisten, `0` und `false` bleiben stehen.
+- In `get_reference_detail` nennt `fields` nur Citavi-Felder, die nicht schon mit demselben Namen und Wert oben stehen. Stammen `year` oder `notes` aus einem anderen Feld, nennt `empty_fields` das leere Citavi-Feld. `semantic_search` lässt einen Ausschnitt weg, der dem Titel entspricht, und die `reference_id`, wenn sie der `id` entspricht.
+- Unter `control` fehlen bei lesenden Werkzeugen `request_id`, `attempt_id`, `session`, `adapter_code`, `write_mode` und `index_snapshot_sha256`. Schreibende Werkzeuge nennen weiterhin `request_id` und `session`, weil eine Rücknahme sie brauchen kann. `bridge_status`, `index_status`, `setup_status` und jeder Fehler nennen alles. Das lokale Protokoll `audit.ndjson` behält Sitzung und Auftragsnummern in jedem Fall.
+
+ `control.outcome=success` kennzeichnet bestätigte Ausführung des Leseauftrags beziehungsweise erfolgreiche lokale Planung. Fehler setzen zusätzlich das MCP-Feld `isError=true`.
 
 | outcome | Bedeutung |
 | --- | --- |

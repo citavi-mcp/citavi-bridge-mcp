@@ -1,8 +1,8 @@
-# Citavi Bridge v1.1.0 für Claude Code und Claude Desktop
+# Citavi Bridge v1.2.0 für Claude Code und Claude Desktop
 
 > **Inoffizielle Erweiterung** · Citavi Bridge ist ein unabhängiges Projekt ohne Partnerschaft, offizielle Unterstützung oder Empfehlung durch Lumivero, den Hersteller von Citavi.
 
-Das MCP-Kit enthält die Brücke `bruecke-10.1-v1.1.0` und verwendet das Planformat `10.1-rc15`.
+Das MCP-Kit enthält die Brücke `bruecke-10.1-v1.2.0` und verwendet das Planformat `10.1-rc15`.
 
 Die [PDF-Freigabe](docs/ZUGRIFF.md) ist zu Beginn jeder Sitzung ausgeschaltet.
 [Agenteninstallation](AGENTS.md) · [Werkzeugkatalog](docs/WERKZEUGE.md) · [Sicherung](docs/WIEDERAUFBAU.md)
@@ -31,7 +31,7 @@ Wähle **Extras → Citavi Bridge verbinden…**. Folge der [Anleitung](docs/KI-
 
 ## Einrichtung und Update für Makro und Agent
 
-Das Paket `citavi-bridge-mcp-1.1.0.mcpb` aktualisiert die Erweiterung und das mitgelieferte Makro.
+Das Paket `citavi-bridge-mcp-1.2.0.mcpb` aktualisiert die Erweiterung und das mitgelieferte Makro.
 Für eine geführte Einrichtung per KI-Assistent siehe `docs/KI-EINRICHTUNG.md`.
 Nach einem Update das alte Brückenfenster schließen, im bisherigen
 Verbindungsordner `setup_update` ausführen und die aktualisierte

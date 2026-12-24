@@ -192,7 +192,7 @@ def _resolve_uv_executable(uv_executable: Path | None) -> Path | None:
 
 def _result(payload: dict) -> CallToolResult:
     return CallToolResult(
-        content=[TextContent(type="text", text=json.dumps(payload, ensure_ascii=True))],
+        content=[TextContent(type="text", text=json.dumps(payload, ensure_ascii=False, separators=(",", ":")))],
         structured_content=payload,
         is_error=payload["control"]["outcome"] != "success",
     )

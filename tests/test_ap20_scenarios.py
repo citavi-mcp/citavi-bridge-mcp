@@ -131,7 +131,8 @@ class Ap20ScenarioAndLoadTests(unittest.IsolatedAsyncioTestCase):
                 for _ in range(10)
             ))
             self.assertTrue(all(not r.is_error for r in parallel_replies))
-            self.assertEqual(len({r.structured_content["control"]["request_id"] for r in parallel_replies}), 10)
+            fields = [order for order in fixture.requests if order.get("operation") == "get-field"]
+            self.assertEqual((len(fields), len({order.get("requestId") for order in fields})), (10, 10))
 
             # Scenario D: Close S1, start S2 -> automatic takeover with session_changed=True once
             fixture.manifest.set("state", "closed")

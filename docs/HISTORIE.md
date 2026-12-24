@@ -2,6 +2,29 @@
 
 Zur Installation der aktuellen Version siehe die [Startseite](../README.md).
 
+## Neu in 1.2.0
+
+Diese Version ist mit automatischen Tests und den Citavi-Programmbibliotheken geprüft, aber noch nicht in einem laufenden Citavi. Probiere Änderungen zuerst mit einem Testprojekt aus.
+
+### Einzeln bestätigen nur auf Wunsch
+
+- Mit der Schreibfreigabe laufen geprüfte Pläne wieder ohne Rückfrage. Wer jeden Plan zuerst sehen will, setzt im Brückenfenster das Häkchen **Jede Änderung einzeln bestätigen**. Das Fenster merkt sich die Wahl.
+- Vor dem Löschen eines Anhangs, dem Aufheben einer Speichersperre und dem Schreiben mit einer ungeprüften Citavi-Version fragt das Fenster immer.
+- **Bis zum Speichern** bleibt während eines angekündigten Stapels von Importen offen, aber nur für diese Importe. Jeder andere Auftrag braucht danach eine neue Freigabe.
+
+### Weniger Tokens
+
+- Die Werkzeugliste, die jedes Gespräch belastet, ist je nach Auswahl 13 bis 20 Prozent kürzer. Mit Schreibzugriff schrumpfen die Grundanweisungen um 41 Prozent.
+- Antworten sind deutlich kürzer, im Vergleich mit erfundenen Daten bei Suchergebnissen um 38 und bei Titeldetails um 49 Prozent. Gemessen sind Zeichen, die Tokenzahl hängt vom Modell ab.
+- Titeldetails nennen jede Angabe nur noch einmal. Stammt das Jahr oder die Notiz aus einem anderen Feld, nennt `empty_fields` das leere Feld.
+- Umlaute stehen in Antworten als Zeichen statt als Code. Leere Felder in Listeneinträgen fehlen, ein fehlendes Feld ist leer.
+- Technische Kennungen stehen nur noch bei Fehlern, beim Schreiben und in den Statusabfragen. Das lokale Protokoll behält sie.
+- `list_references_full` liefert ohne Angabe 50 statt 250 Titel, mit `limit` bis 1000. `describe_write_schemas` nennt ohne Angabe die Operationen und liefert das Schema mit `operation` einzeln.
+
+### Vor dem Update
+
+- Aktualisiere Add-on oder Makro und die Erweiterung gemeinsam. Unterschiedliche Versionen dürfen nicht schreiben. [So geht das Update](KI-EINRICHTUNG.md#update-und-hilfe)
+
 ## Neu in 1.1.0
 
 Diese Version ist mit automatischen Tests und den Citavi-Programmbibliotheken geprüft, aber noch nicht in einem laufenden Citavi. Probiere Änderungen zuerst mit einem Testprojekt aus.

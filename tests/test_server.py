@@ -65,18 +65,18 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(verbose_response.structured_content['control']['adapter_code']['version'], __version__)
         references = await client.call_tool("list_references", {"offset":0,"limit":2})
         self.assertEqual(references.structured_content["data"]["references"][0]["id"], RID)
-        self.assertNotIn('modules', references.structured_content['control']['adapter_code'])
+        self.assertNotIn('adapter_code', references.structured_content['control'])
         field = await client.call_tool("get_field", {"reference_id":RID,"field":"Title"})
         self.assertEqual(field.structured_content["data"]["value"], "a\r\nb\rc")
-        self.assertNotIn('modules', field.structured_content['control']['adapter_code'])
+        self.assertNotIn('adapter_code', field.structured_content['control'])
         export = await client.call_tool("export_snapshot", {"name":"mcp-test"})
         self.assertFalse(export.is_error, export.content)
-        self.assertNotIn('modules', export.structured_content['control']['adapter_code'])
+        self.assertNotIn('adapter_code', export.structured_content['control'])
         self.assertTrue(Path(export.structured_content["data"]["path"]).exists())
         word, profile = self.fixture.word()
         plan = await client.call_tool("plan_word_chapters", {"word_path":word,"profile_path":profile})
         self.assertTrue(plan.structured_content["data"]["ready_for_review"])
-        self.assertNotIn('modules', plan.structured_content['control']['adapter_code'])
+        self.assertNotIn('adapter_code', plan.structured_content['control'])
         operations = [c.get("operation") for c in self.fixture.requests]
         self.assertEqual(operations, ["status", "status", "list", "get-field", "snapshot", "snapshot"])
 
@@ -154,14 +154,13 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
                 for _ in range(10)
             ))
             self.assertEqual(len(replies), 10)
-            req_ids = set()
             for rep in replies:
                 self.assertFalse(rep.is_error, rep)
                 self.assertEqual(rep.structured_content["control"]["outcome"], "success")
                 self.assertEqual(rep.structured_content["data"]["value"], "a\r\nb\rc")
-                req_ids.add(rep.structured_content["control"]["request_id"])
-            self.assertEqual(len(req_ids), 10)
+            # The answers no longer repeat the request number, the orders sent to the bridge still carry it.
             self.assertEqual(len(self.fixture.requests), 10)
+            self.assertEqual(len({order.get("requestId") for order in self.fixture.requests}), 10)
 
     async def test_ap17_control_hints_are_german_only_under_control_and_never_contain_untrusted_text(self):
         from citavi_bridge_mcp.hints import CONTROL_HINTS, hint_for_code

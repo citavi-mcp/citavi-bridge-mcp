@@ -37,7 +37,7 @@ SOFTWARE.
 public static class CitaviMacro
 {
     public const string ImplementationVersion = "10.1-rc15";
-    public const string BridgeVersion = "1.1.0";
+    public const string BridgeVersion = "1.2.0";
     public const string Root = {{BRIDGE_ROOT_LITERAL}};
     public const string AllowedPath = {{PROJECT_PATH_LITERAL}};
     public const string AllowedName = {{PROJECT_NAME_LITERAL}};
@@ -715,8 +715,9 @@ public static class CitaviMacro
                 if(safety!=null){safety.ScanReceipts();safety.ScanReceipts(Path.GetDirectoryName(session));if(cloud)CitaviPdfImport.CheckUploadTasks(project,safety);safety.RequireMutation();}
                 if(op=="save"&&safety!=null&&cloud){var ready=CloudReadiness(project);if(!ready.Online||!ready.Connected)safety.SaveFailed();}
                 GuardCloudMutation(project,writes);
-                // A step of a plan was shown with its plan. Saving changes nothing by itself. Everything else needs its own answer.
-                if(approval!=null&&!authorizedPlanChild&&op!="save"){
+                // A step of a plan was shown with its plan. Saving changes nothing by itself. Everything else needs its own answer, if the person wants to be asked.
+                if(approval!=null&&!authorizedPlanChild&&op!="save"&&!approval.Asks(c))approval.RequireOpen();
+                else if(approval!=null&&!authorizedPlanChild&&op!="save"){
                     using(var question=CitaviWritePlans.ViewDirect(project,c,projectPath,Path.GetDirectoryName(session),token)){
                         await approval.Require(question,WriteApproval.Seconds(c));
                         projectGuard();GuardCloudMutation(project,writes);
@@ -738,7 +739,7 @@ public static class CitaviMacro
                 result.SetAttribute("savePending",safety!=null&&safety.SavePending?"true":"false");
                 result.SetAttribute("pdfReadAllowed",pdfAllowed?"true":"false");
                 result.SetAttribute("lastCheckboxResetReason",lastCheckboxResetReason??"");
-                result.SetAttribute("confirmation","each-plan");
+                result.SetAttribute("confirmation",approval!=null&&approval.Each?"each-plan":"off");
                 ApplyStatusReadiness(reply,result,cloud?CloudReadiness(project):null,AllowedName,CloudWritesEnabled,writes,cloud,safety,requireSafety,CloudOriginalWritesEnabled,AllowedCloudId);
             }
             else if(op=="create-archive") {
@@ -1156,6 +1157,16 @@ public static class CitaviMacro
         }
         return false;
     }
+    // Decides after every order whether the write permission stays. Returns true if it was taken back.
+    internal static bool SettleWritePermission(BridgeWindow window,string operation,bool succeeded,bool permanentSaveBlocked,bool comparisonRequired,bool mutationAttempted,bool savePending){
+        // An announced batch counts as one piece of work, so its permission outlasts the saves in between.
+        if(!permanentSaveBlocked&&!comparisonRequired&&window.Approval.Outlasts(operation,succeeded,window.KeepWrites.Checked))return false;
+        bool reset=ResetWritePermission(window.Writes,operation,succeeded,window.KeepWrites,permanentSaveBlocked,comparisonRequired,mutationAttempted);
+        // An import that is applied but not saved yet keeps the permission for its save.
+        if(!reset&&!succeeded&&!savePending&&window.Approval.Spent){window.Writes.Checked=false;lastCheckboxResetReason="save";reset=true;}
+        if(reset)window.PermissionReset(lastCheckboxResetReason);
+        return reset;
+    }
     internal static void RecordStartupRejection(Project project,string root,Exception ex) {
         try {
             if(String.IsNullOrWhiteSpace(root)||!Directory.Exists(root))return;
@@ -1244,6 +1255,7 @@ public static class CitaviMacro
             }
         window=new BridgeWindow(form,project.Name,projectPath,key,token,project.References.Count,cloud,RequirePlan||LocalMode=="LocalTest",CloudOriginalWritesEnabled||LocalWrites,BridgeVersion);
         window.StartProblem(safetyError);
+        window.RememberEach(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CitaviFileBridge","einzelbestaetigung"));
         UntestedVersionConfirmed=false;
         window.ConfirmWrites=delegate{return ConfirmUntestedVersion(delegate(string question){
             return MessageBox.Show(form,question,"Ungeprüfte Citavi-Version",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.Yes;});};
@@ -1288,10 +1300,7 @@ public static class CitaviMacro
                         lastKeepSessionWritesActive=keepWrites.Checked;
                         Func<string,bool,bool,bool> finalizeReset=delegate(string fOp,bool fOk,bool fMut){
                             resetFinalized=true;
-                            // The answer for a batch covers its later imports, so their permission outlasts the saves in between.
-                            if(fOk&&fOp=="save"&&window.Approval.Pending&&(activeCloudSafety==null||!activeCloudSafety.PermanentSaveBlocked&&!activeCloudSafety.ComparisonRequired))return false;
-                            bool reset=ResetWritePermission(writes,fOp,fOk,keepWrites,activeCloudSafety!=null&&activeCloudSafety.PermanentSaveBlocked,activeCloudSafety!=null&&activeCloudSafety.ComparisonRequired,fMut);
-                            if(reset)window.PermissionReset(lastCheckboxResetReason);return reset;
+                            return SettleWritePermission(window,fOp,fOk,activeCloudSafety!=null&&activeCloudSafety.PermanentSaveBlocked,activeCloudSafety!=null&&activeCloudSafety.ComparisonRequired,fMut,activeCloudSafety!=null&&activeCloudSafety.UnsavedPlan);
                         };
                         try{window.Busy(true);await ProcessRequestAsync(project,path,session,token,key,projectPath,writes.Checked,delegate{return writes.Checked;},delegate(string op,bool ok){claimed=true;claimedOperation=op;claimedOk=ok;},finalizeReset,delegate{return window.Pdf.Checked;},window);}
                         finally{window.ResumeEditing();window.Busy(false);if(claimed&&!resetFinalized&&ResetWritePermission(writes,claimedOperation,claimedOk,keepWrites,activeCloudSafety!=null&&activeCloudSafety.PermanentSaveBlocked,activeCloudSafety!=null&&activeCloudSafety.ComparisonRequired,lastRequestMutationAttempted))window.PermissionReset(lastCheckboxResetReason);updateView();}
@@ -1424,7 +1433,13 @@ public sealed class WriteDeclinedException : InvalidOperationException {
 }
 public sealed class WriteApproval {
     internal const int MaxSeconds=120;
-    internal static readonly WriteApproval Refuse=new WriteApproval(delegate{return System.Threading.Tasks.Task.FromResult(false);});
+    internal static readonly WriteApproval Refuse=new WriteApproval(delegate{return System.Threading.Tasks.Task.FromResult(false);}){Each=true};
+    // Off by default: the write permission covers the plans. Only the person at the window can switch it on.
+    internal bool Each;
+    // Citavi cannot bring a deleted attachment back, so its deletion always asks.
+    internal bool Asks(XmlElement order){
+        return Each||order.GetAttribute("operation")=="remove-attachment"||order.SelectSingleNode("step[@operation='remove-attachment']")!=null;
+    }
     readonly Func<PlanView,int,System.Threading.Tasks.Task<bool>> ask;
     readonly Queue<string> following=new Queue<string>();
     string previousPlan="";
@@ -1451,12 +1466,24 @@ public sealed class WriteApproval {
     }
     internal void Start(IEnumerable<string> orderHashes){foreach(string x in orderHashes)following.Enqueue(x);}
     internal void Applied(string plan){previousPlan=plan;}
+    // «Bis zum Speichern» outlasts a save only for the imports announced before it. Nothing else may run on it without an answer.
+    bool held;
+    internal void Granted(){held=false;}
+    internal bool Outlasts(string operation,bool succeeded,bool wholeSession){
+        if(!succeeded||operation!="save"||!Pending)return false;
+        held=!wholeSession;return true;
+    }
+    internal bool Spent{get{return held&&!Each&&!Pending;}}
+    internal void RequireOpen(){
+        if(!held||Each)return;
+        End();throw new InvalidOperationException("Die Freigabe «Bis zum Speichern» galt nach dem Speichern nur noch für die angekündigten Importe. Es wurde nichts geändert. Wähle die Schreibfreigabe im Brückenfenster neu.");
+    }
 }
 
 // One view for desktop add-on, portable macro and standalone bridge.
 // The two grants live only on this window. No file or client can enable them.
 public sealed class BridgeWindow {
-    public readonly CheckBox Writes,KeepWrites,Pdf,OfflinePdf;
+    public readonly CheckBox Writes,KeepWrites,Pdf,OfflinePdf,Each;
     // Add-on opt-in only. This form owns no extra message loop or worker thread.
     Form host;
     bool ownerClosing,writing;
@@ -1576,12 +1603,13 @@ public sealed class BridgeWindow {
         var c=(Control)sender;
         if(c.Enabled)return;
         var area=c.ClientRectangle;area.Inflate(-2,-2);
-        bool offline=c==OfflinePdf;
-        if(offline){area.X+=Px(19);area.Width-=Px(19);}
+        // Leave the box of a check box alone and keep its text where it stands when enabled.
+        bool box=c==OfflinePdf||c==Each;
+        if(box){area.X+=Px(13);area.Width-=Px(13);}
         using(var brush=new System.Drawing.SolidBrush(c.BackColor))e.Graphics.FillRectangle(brush,area);
         TextRenderer.DrawText(e.Graphics,c.Text,c.Font,area,SystemInformation.HighContrast?System.Drawing.SystemColors.GrayText:Ink(0xb2bcc5),
             TextFormatFlags.HidePrefix|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|
-            (offline?TextFormatFlags.Left:TextFormatFlags.HorizontalCenter));
+            (box?TextFormatFlags.Left:TextFormatFlags.HorizontalCenter));
     }
     void Rule(int y){At(form,new Panel{BackColor=Ink(0x383838)},24,y,512,1);}
     Label Row(string name,int y){
@@ -1692,14 +1720,22 @@ public sealed class BridgeWindow {
     void Choose(int level){
         if((busy&&level!=0)||!Writes.Enabled)return;
         if(level!=0&&ConfirmWrites!=null&&!ConfirmWrites())return;
-        changing=true;Writes.Checked=level!=0;KeepWrites.Checked=level==2;changing=false;
+        changing=true;Writes.Checked=level!=0;KeepWrites.Checked=level==2;changing=false;Approval.Granted();
         reset.Text="";RefreshState();LogEvent("Schreibstufe "+level);
+    }
+    // Whoever wants to be asked before every change wants it in the next session too.
+    internal void RememberEach(string file){
+        Each.Checked=Each.Enabled&&File.Exists(file);
+        Each.CheckedChanged+=delegate{
+            try{if(Each.Checked){Directory.CreateDirectory(Path.GetDirectoryName(file));File.WriteAllText(file,"");}else File.Delete(file);}
+            catch(Exception){feedback.Text="Die Einstellung gilt nur, bis du die Verbindung beendest.";}
+        };
     }
     public void Safety(bool missing,bool permanent,bool compare){
         missingSafety=missing;blocked=permanent;review=compare;RefreshState();
     }
     public void Busy(bool value){
-        busy=value;Pdf.Enabled=!value;OfflinePdf.Enabled=!value&&Pdf.Checked;
+        busy=value;Pdf.Enabled=!value;OfflinePdf.Enabled=!value&&Pdf.Checked;Each.Enabled=!value&&Writes.Enabled;
         RefreshState();
     }
     void RefreshState(){
@@ -1725,7 +1761,7 @@ public sealed class BridgeWindow {
             review?"Der Projektstand ist noch ungeprüft oder wurde ausserhalb geändert. Sag der KI: «Gleiche den Projektstand neu ab.»":
             !Writes.Enabled?"Diese Verbindung ist nur zum Lesen eingerichtet. PDF-Inhalte gibst du separat frei.":
             selected==0?(originalProject?"Änderungen sind aus. Wähle unten, wie lange du Änderungen am Original erlauben möchtest.":"Änderungen sind aus. Wähle die Dauer der Schreibfreigabe."):
-            selected==1?"Jede Änderung bestätigst du hier. Die Freigabe endet nach dem Speichern oder dem Neuabgleich.":"Jede Änderung bestätigst du hier. Die Freigabe endet beim Schliessen, nach Fehlern auch früher.";
+            (Each.Checked?"Jede Änderung bestätigst du hier. ":"Änderungen laufen ohne Rückfrage, ausser beim Löschen von Anhängen. ")+(selected==1?"Die Freigabe endet nach dem Speichern oder dem Neuabgleich.":"Die Freigabe endet beim Schliessen, nach Fehlern auch früher.");
         reason.ForeColor=Ink(locked||review?0xffcc76:0xc8d6df);
         reason.BackColor=Ink(locked||review?0x352b19:0x262d33);
     }
@@ -1817,8 +1853,8 @@ public sealed class BridgeWindow {
         form.ShowIcon=false;form.StartPosition=FormStartPosition.CenterScreen;form.BackColor=Ink(0x1e1e1e);
         var area=Screen.FromPoint(Cursor.Position).WorkingArea;
         using(var g=form.CreateGraphics())scale=Math.Max(1f,g.DpiX/96f);
-        form.ClientSize=new System.Drawing.Size(Math.Min(Px(560),area.Width-Px(36)),Math.Min(Px(646),area.Height-Px(56)));
-        form.AutoScrollMinSize=new System.Drawing.Size(Px(560),Px(646));
+        form.ClientSize=new System.Drawing.Size(Math.Min(Px(560),area.Width-Px(36)),Math.Min(Px(674),area.Height-Px(56)));
+        form.AutoScrollMinSize=new System.Drawing.Size(Px(560),Px(674));
         string kind=!cloud?(!writable?"Lokal · Nur lesen":original?"Lokal · Original":"Lokale Testkopie"):original?"Cloud · Original":writable?"Cloud · Testprojekt":"Cloud · Nur lesen";
         form.Text="Citavi Bridge  "+version;
         details="Projekt    "+name+"\r\nModus    "+kind+"\r\nVersion    "+version+"\r\n\r\nProjektpfad\r\n"+path+"\r\n\r\nProjektschlüssel\r\n"+key+"\r\n\r\nSitzung\r\n"+session;
@@ -1844,24 +1880,29 @@ public sealed class BridgeWindow {
             int level=i;var b=Push(labels[i],24+i*174,335,164);b.Paint+=Dimmed;b.Tag=labels[i];
             b.Click+=delegate{Choose(level);};levels[i]=b;
         }
-        Writes.CheckedChanged+=delegate{KeepWrites.Enabled=Writes.Checked;if(!Writes.Checked){KeepWrites.Checked=false;Approval.End();}if(!changing)RefreshState();};
+        Each=At(form,new CheckBox{Text="  Jede Änderung einzeln bestätigen",Enabled=writable,AutoSize=false,
+            Font=Face(13,false),ForeColor=Ink(0xc6c6c6),BackColor=form.BackColor},24,382,512,26);
+        Each.Paint+=Dimmed;
+        // An answer for a batch does not outlast a change of the setting.
+        Each.CheckedChanged+=delegate{Approval.Each=Each.Checked;Approval.End();LogEvent("Einzelbestätigung "+(Each.Checked?"ein":"aus"));RefreshState();};
+        Writes.CheckedChanged+=delegate{KeepWrites.Enabled=Writes.Checked;if(!Writes.Checked){KeepWrites.Checked=false;Approval.End();Approval.Granted();}if(!changing)RefreshState();};
         KeepWrites.CheckedChanged+=delegate{if(!changing)RefreshState();};
         Pdf.CheckedChanged+=delegate{if(!Pdf.Checked)OfflinePdf.Checked=false;Busy(busy);};
-        Rule(390);
-        current=Caption(form,"",24,397,512,24,14,0x8ecbff,true);
-        lastTime=Caption(form,"Letzte Aktion",24,425,512,20,13,0xb0b0b0);
-        lastText=Caption(form,"Noch kein Auftrag",24,446,512,26,14,0xdddddd);
-        feedback=Caption(form,"",24,478,512,26,13,0xbcbcbc);
-        Rule(512);
-        Caption(form,"✓  Citavi-Projekt gefunden",24,520,243,23,13,0x87dba5);
-        pythonStep=Caption(form,"○  Laufzeit prüfen",284,520,252,23,13,0xc2c2c2);
-        hostStep=Caption(form,"○  Claude oder KI-Client verbinden",24,546,256,23,13,0xc2c2c2);
-        readStep=Caption(form,"○  Erster Lesetest ausstehend",284,546,252,23,13,0xc2c2c2);
-        var copy=Push("Diagnose &kopieren",24,588,164);
+        Rule(418);
+        current=Caption(form,"",24,425,512,24,14,0x8ecbff,true);
+        lastTime=Caption(form,"Letzte Aktion",24,453,512,20,13,0xb0b0b0);
+        lastText=Caption(form,"Noch kein Auftrag",24,474,512,26,14,0xdddddd);
+        feedback=Caption(form,"",24,506,512,26,13,0xbcbcbc);
+        Rule(540);
+        Caption(form,"✓  Citavi-Projekt gefunden",24,548,243,23,13,0x87dba5);
+        pythonStep=Caption(form,"○  Laufzeit prüfen",284,548,252,23,13,0xc2c2c2);
+        hostStep=Caption(form,"○  Claude oder KI-Client verbinden",24,574,256,23,13,0xc2c2c2);
+        readStep=Caption(form,"○  Erster Lesetest ausstehend",284,574,252,23,13,0xc2c2c2);
+        var copy=Push("Diagnose &kopieren",24,616,164);
         copy.Click+=delegate{try{Clipboard.SetText(SafeReport());feedback.Text="Diagnose ohne Projekt- und Kontodaten kopiert.";}
             catch{feedback.Text="Zwischenablage belegt. Bitte erneut kopieren.";}};
-        var info=Push("&Details",198,588,104);info.Click+=delegate{ShowDetails();};
-        var stop=Push("Verbindung &beenden",330,588,206);stop.Click+=delegate{
+        var info=Push("&Details",198,616,104);info.Click+=delegate{ShowDetails();};
+        var stop=Push("Verbindung &beenden",330,616,206);stop.Click+=delegate{
             // The second click of a double click on the answer lands here.
             if(answered!=null&&answered.ElapsedMilliseconds<1000)return;
             form.Close();
@@ -3872,7 +3913,9 @@ public sealed class CloudWriteSafety {
     }
     // Called under the single-session lock. The authoritative safety plans contain
     // their own checkpoints. Never walk subdirectories or prune a plan or journal.
-    public bool SavePending {get{RequireState();return S.GetAttribute("activeOutcome")=="completed-sdk";}}
+    public bool SavePending {get{RequireState();return UnsavedPlan;}}
+    // Only for the permission after an order: it must not fail when the state file is damaged.
+    internal bool UnsavedPlan {get{return S.GetAttribute("activeOutcome")=="completed-sdk";}}
     public bool CanRetireExports {
         get { RequireState();return !PermanentSaveBlocked&&(!ComparisonRequired||InitialPlanBinding)&&
             new[]{"","saved-sdk","rebaselined","recovered-exact"}.Contains(S.GetAttribute("activeOutcome")); }
@@ -17680,22 +17723,24 @@ public static class CitaviWritePlans {
         foreach(XmlElement e in order.SelectNodes("*"))x.AppendChild(CopyElement(x.OwnerDocument,e));
         return Hash(x);
     }
-    // Shows the plan that runs next and waits for the answer. An import from a batch that was already shown needs no second answer.
+    // Shows the plan that runs next and waits for the answer, if the person wants to be asked. An import from a batch that was already announced needs no second answer.
     static async System.Threading.Tasks.Task<string> Confirm(Project p,XmlElement command,XmlElement plan,string hash,string projectPath,string runtimeRoot,CloudWriteSafety safety,WriteApproval approval){
-        int seconds=WriteApproval.Seconds(command);var order=plan["command"];
+        int seconds=WriteApproval.Seconds(command);var order=plan["command"];bool ask=approval.Asks(order);
         if(command.SelectNodes("importBatch").Count>1)throw new InvalidOperationException("Mehrdeutiger Importstapel.");
         var following=command["importBatch"]==null?new XmlElement[0]:command["importBatch"].SelectNodes("*").Cast<XmlElement>().ToArray();
         if(following.Length==0&&order.GetAttribute("operation")=="import-record"&&approval.Covers(OrderHash(order),safety.PlanId)){
-            approval.Applied(plan.GetAttribute("id"));return "batch";
+            approval.Applied(plan.GetAttribute("id"));return ask?"batch":"";
         }
+        if(!ask)approval.RequireOpen();
         if(following.Length>0){
             if(order.GetAttribute("operation")!="import-record"||following.Length>=MaxImportBatch||following.Any(x=>x.Name!="proposal"||x.GetAttribute("operation")!="import-record"))
                 throw new InvalidOperationException("Ein Stapel besteht aus 2 bis "+MaxImportBatch+" Importen.");
             foreach(var x in following)CitaviPdfImport.ValidateBeforeMutation(p,x,CitaviMacro.ImportSourceRoot,runtimeRoot,projectPath);
         }
-        using(var view=ViewPlan(p,plan,hash,projectPath,runtimeRoot,following))await approval.Require(view,seconds);
+        if(ask)using(var view=ViewPlan(p,plan,hash,projectPath,runtimeRoot,following))await approval.Require(view,seconds);
+        else approval.End();
         approval.Start(following.Select(OrderHash));approval.Applied(plan.GetAttribute("id"));
-        return "user";
+        return ask?"user":"";
     }
     public static async System.Threading.Tasks.Task Apply(Project p,XmlElement command,XmlElement result,CloudWriteSafety safety,bool writes,string projectPath,Func<XmlDocument> snapshot,Func<XmlElement,System.Threading.Tasks.Task<XmlElement>> native,Action guard,string sessionToken,string runtimeRoot=null,Func<string> lastSnapshotPath=null,Action onMutationAttempted=null,WriteApproval approval=null){
         if(!writes||safety==null||guard==null||snapshot==null||native==null)throw new InvalidOperationException("Schreibfreigabe oder Sicherheitsbindung fehlt.");guard();
@@ -18073,7 +18118,8 @@ public static class CitaviWritePlans {
             if(approval!=null){
                 approval.End();XmlElement drift;
                 bool differs=safety.DiffersFromCheckpoint(currentSnapshot.DocumentElement,out drift);
-                if(differs||clearing){
+                if(!clearing)approval.RequireOpen();
+                if(clearing||differs&&approval.Each){
                     int seconds=WriteApproval.Seconds(command);
                     using(var view=ViewRebaseline(p,differs,drift,clearing,projectPath))await approval.Require(view,seconds);
                     // The answer belongs to the state that was shown.

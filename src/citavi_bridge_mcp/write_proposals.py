@@ -1007,7 +1007,7 @@ WRITE_PROPOSAL_SCHEMAS: dict = {
         "run_pdf_import_batch (1-10 import-record-Eintraege inkl. PDF-Uploads sequentiell als frische prepare->apply->save Durchlaeufe ausfuehren)",
         "prepare_create_categories (Kategorienbaum aus Gliederung bis Ebene 6 anlegen, wiederverwendet bestehende Kategorien)",
         "prepare_assign_categories_batch / prepare_assign_groups_batch / prepare_assign_keywords_batch (Sammelzuordnung vieler Titel in 1 Plan)",
-        "prepare_composite_plan (Operationsuebergreifender Sammelplan: Felder + Zeitschrift + Personen + Importe + Kategorien in 1 Klick/Apply/Save/Undo)",
+        "prepare_composite_plan (Operationsuebergreifender Sammelplan: Felder + Zeitschrift + Personen + Importe + Kategorien in 1 Apply/Save/Undo)",
         "prepare_create_knowledge_item / prepare_update_knowledge_item / prepare_add_pdf_highlight",
         "prepare_assign_keywords / prepare_assign_groups / prepare_add_task / prepare_update_task / prepare_add_reference_link / prepare_set_citation_style",
         "prepare_undo (undo, undo-persons, undo-relations, undo-knowledge, undo-organize, undo-composite)",

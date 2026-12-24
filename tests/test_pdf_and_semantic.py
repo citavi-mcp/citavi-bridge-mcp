@@ -151,7 +151,7 @@ class PdfAndSemanticToolsetTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(res.is_error)
             self.assertEqual(res.structured_content["control"]["readScope"], "local-sqlite-index")
             self.assertEqual(res.structured_content["control"]["data_freshness"], "snapshot-index-not-live")
-            self.assertIsNone(res.structured_content["control"]["session"])
+            self.assertNotIn("session", res.structured_content["control"])
             ids = [m["id"] for m in res.structured_content["data"]["matches"]]
             self.assertTrue(R1 in ids or KI1 in ids)
 
