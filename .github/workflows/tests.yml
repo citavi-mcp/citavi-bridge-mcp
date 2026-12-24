@@ -28,6 +28,9 @@ jobs:
           enable-cache: false
       - name: Umgebung aus der Sperrdatei
         run: uv sync --locked --python 3.12
+      # setup-uv setzt UV_TOOL_DIR. Damit laufen auch die Tests, die uvx ohne Netz starten und die Pakete im Cache erwarten.
+      - name: Pakete für die Offline-Tests laden
+        run: uvx --from . --python 3.12 citavi-bridge-mcp code-info
       - name: Python-Tests
         run: uv run --no-sync python -B tools/test_parallel.py -v
       - name: Tests des Desktop-Pakets
