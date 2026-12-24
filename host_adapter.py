@@ -16,6 +16,7 @@ import threading
 import uuid
 
 from citavi_bridge_mcp import __version__
+from citavi_bridge_mcp.changes import operation_key
 from citavi_bridge_mcp.client import FileClient
 from citavi_bridge_mcp.config import BRIDGE_IMPLEMENTATION_VERSION, Config, TOKEN
 from citavi_bridge_mcp.hints import START_HINT, hint_for_code, launch_steps, setup_error_hint
@@ -878,7 +879,7 @@ class SessionManager:
 
 
 def build_server(connection, identity=None, machine=None, *, root=ROOT, probe=None, toolsets=None, machine_sha: str | None = None):
-    from citavi_bridge_mcp.server import create_server
+    from citavi_bridge_mcp.server import FOLDED_TOOLS, OPERATION_TOOLS, create_server
 
     connection = absolute(str(connection))
     if identity is None or machine is None:
@@ -1170,7 +1171,11 @@ def build_server(connection, identity=None, machine=None, *, root=ROOT, probe=No
         if ctx.method == "tools/call" and isinstance(ctx.params, dict):
             tool = ctx.params.get("name")
             arguments = ctx.params.get("arguments")
-            record("tool-start", session=cur, tool=tool, argument_keys=sorted(arguments) if isinstance(arguments, dict) else [])
+            # Only a known operation name. Anything else the caller wrote there stays out of the log, like every value.
+            operation = arguments.get("operation") if tool in OPERATION_TOOLS and isinstance(arguments, dict) else None
+            operation = operation_key(operation) if isinstance(operation, str) else None
+            record("tool-start", session=cur, tool=tool, argument_keys=sorted(arguments) if isinstance(arguments, dict) else [],
+                   **({"operation": operation} if operation in FOLDED_TOOLS else {}))
         try:
             reply = await call_next(ctx)
         except Exception:

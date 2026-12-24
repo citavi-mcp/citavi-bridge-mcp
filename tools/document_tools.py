@@ -10,7 +10,7 @@ INTRO = """# Alle Werkzeuge der Citavi Bridge
 
 [Start](../README.md) · [Installation](../AGENTS.md) · [Sicherheitsgrenzen](ZUGRIFF.md)
 
-Die 86 Werkzeugnamen verteilen sich auf den laufenden Host und die Ersteinrichtung. Der operative Host bietet standardmässig sieben Werkzeuge, mit `all-readonly` insgesamt 40 und mit `all-readonly,write` bis zu 84. `all` bleibt lesend. `setup_initialize` und `setup_update` erscheinen im Einrichtungsmodus. Dort ist `bridge_status` eine Verbindungsprobe mit optionalem `verbose`.
+Der laufende Host zeigt standardmässig sieben Werkzeuge, mit `all-readonly` insgesamt 40 und mit `all-readonly,write` 51. `all` bleibt lesend. Die 35 Planungswerkzeuge unter **Operationen von make_change und prepare_change** stehen nicht einzeln in der Werkzeugliste, damit sie nicht jedes Gespräch belasten. Aufgerufen werden sie über `make_change` oder `prepare_change`, zum Beispiel mit `operation="rename_person"`. Ihre eigenen Namen funktionieren weiterhin. `setup_initialize` und `setup_update` erscheinen im Einrichtungsmodus. Dort ist `bridge_status` eine Verbindungsprobe mit optionalem `verbose`.
 
 ## Drei Einstiege
 
@@ -18,9 +18,9 @@ Die 86 Werkzeugnamen verteilen sich auf den laufenden Host und die Ersteinrichtu
 | --- | --- |
 | Literatur finden | `bridge_status` → `index_status` → bei Bedarf `sync_index` → `search_references` → `get_reference_detail` |
 | Ein PDF durchsuchen | `list_attachments` → PDF-Freigabe im Brückenfenster prüfen → `pdf_search_text` mit Titel-ID, Anhangs-ID und Suchwort → Freigabe wieder ausschalten |
-| Personen zuordnen | `list_project_entities` → bei fehlender Person `prepare_create_person` → Plan prüfen, anwenden und speichern → zurückgegebene ID in `prepare_replace_reference_persons` verwenden |
+| Personen zuordnen | `list_project_entities` → bei fehlender Person `make_change` mit `create_person` → zurückgegebene ID mit `make_change` und `replace_reference_persons` dem Titel zuordnen |
 
-**Schreiben** benötigt `write`, einen schreibfähigen Verbindungsmodus und eine lokale Freigabe. Die Beschreibungen der `prepare_*`-Werkzeuge nennen das Ziel des Plans. Erst `apply_write_plan` führt ihn aus. Ist im Brückenfenster **Jede Änderung einzeln bestätigen** gesetzt, zeigt es vorher alle alten und neuen Werte und wartet bis zu zwei Minuten auf die Person. Vor dem Löschen eines Anhangs fragt es immer. Danach `save_project` mit demselben Hash aufrufen. `run_pdf_import_batch` führt diese Schritte selbst aus. `setup_rebind` kann die lokale Konfiguration auch bei einer Leseverbindung ändern.
+**Schreiben** benötigt `write`, einen schreibfähigen Verbindungsmodus und eine lokale Freigabe. `make_change` plant, wendet an und speichert eine Änderung in einem Aufruf, ohne nachzufragen. Soll der Plan zuerst nur gezeigt werden, plant `prepare_change`, erst `apply_write_plan` führt ihn aus, und `save_project` speichert danach mit demselben Hash. `run_pdf_import_batch` importiert bis zu zehn PDFs in einem Aufruf. `describe_write_schemas(operation="rename_person")` nennt Aufruf, Regeln und erlaubte Werte einer Operation. Ist im Brückenfenster **Jede Änderung einzeln bestätigen** gesetzt, zeigt es vorher alle alten und neuen Werte und wartet bis zu zwei Minuten auf die Person. Vor dem Löschen eines Anhangs fragt es immer. `setup_rebind` kann die lokale Konfiguration auch bei einer Leseverbindung ändern.
 
 **PDF-Schutz** wirkt ab 0.10.0 in Citavi. Die Werkzeuggruppe `pdf` allein gestattet keinen Zugriff. Bei `pdf-read-disabled` die Entscheidung der Person am Bildschirm respektieren. Bereits in Citavi erfasste Zitate, Notizen, Metadaten und lokale Kopien sind separat zu schützen.
 
@@ -70,12 +70,18 @@ pdf_extract_text|Bis zu 25 Seiten mit Seitenbezeichnungen auslesen. Erfordert PD
 pdf_search_text|Treffer und Textumgebung im Dokument ermitteln. Erfordert PDF-Freigabe.
 Ähnlichkeit · semantic
 semantic_search|Ähnliche Inhalte im lokalen Index finden.
-Felder und Planung · write
+Planen und importieren · write
+make_change|Eine Änderung in einem Schritt planen, anwenden und speichern. operation und arguments wie bei prepare_change.
+prepare_change|Eine Änderung planen, ohne etwas zu ändern. operation nennt eine der Operationen unten, arguments deren Argumente.
+describe_write_schemas|Ohne `operation` zulässige Operationen und Feldnamen nachschlagen, mit `operation` Schema und Beispiel dieser einen Operation.
+run_pdf_import_batch|Führt bis zu zehn Importe jeweils mit eigener Anwendung und Speicherung aus. Bei `confirmation=each-plan` zeigt das Brückenfenster alle gemeinsam und fragt einmal. Bei Fehlern den Bericht prüfen.
+prepare_remove_attachment|Gezieltes Entfernen eines Anhangs mit expliziter Bestätigung vorbereiten.
+Operationen von make_change und prepare_change · Felder und Vorlagen
 prepare_write_plan|Geprüften Plan aus einer XML-Vorlage vorbereiten.
 prepare_field_edit|Ein einzelnes Titelfeld ändern.
 prepare_field_edits|Bis zu 50 Feldänderungen gemeinsam planen.
 prepare_set_reference_periodical|Zeitschrift am Titel setzen oder lösen.
-Personen und Zuordnungen · write
+Operationen von make_change und prepare_change · Personen, Zeitschriften und Zuordnungen
 prepare_create_person|Person oder Körperschaft ohne Titelverknüpfung anlegen. Neue ID nach Apply übernehmen.
 prepare_edit_periodicals|Bis zu 25 Zeitschriften ändern. Jeweils periodical_id und expected_name prüfen. Annually steht für jahrgangsweise Paginierung.
 prepare_create_periodical|Zeitschrift ohne Titel anlegen. Neue ID nach Apply übernehmen.
@@ -87,7 +93,7 @@ prepare_create_categories|Kategoriepfade anlegen und vorhandene Knoten wiederver
 prepare_assign_categories_batch|Mehreren Titeln Kategorien zuordnen.
 prepare_assign_groups_batch|Gruppenzuordnungen mehrerer Titel planen.
 prepare_assign_keywords_batch|Schlagwörter mehrerer Titel zuordnen.
-Dokumententypen und Import · write
+Operationen von make_change und prepare_change · Dokumententypen und Import
 prepare_change_reference_type|Typwechsel unter Beibehaltung der Titel-ID vorbereiten.
 prepare_change_reference_type_batch|Bis zu 25 Typwechsel zusammen planen.
 prepare_composite_plan|Kompatible Schritte in einem prüfbaren Gesamtplan bündeln.
@@ -95,10 +101,7 @@ prepare_import_bibtex|BibTeX-Einträge nach Dublettenprüfung für den Import au
 prepare_import_csl_json|CSL-JSON-Einträge für den Import aufbereiten.
 prepare_attach_epub|EPUB mit SHA-256 an einen vorhandenen Titel anhängen.
 prepare_import_record|Titel anlegen oder PDF an bestehenden Titel anhängen.
-prepare_remove_attachment|Gezieltes Entfernen eines Anhangs mit expliziter Bestätigung vorbereiten.
-run_pdf_import_batch|Führt bis zu zehn Importe jeweils mit eigener Anwendung und Speicherung aus. Das Brückenfenster zeigt alle gemeinsam und fragt einmal. Bei Fehlern den Bericht prüfen.
-describe_write_schemas|Ohne `operation` zulässige Operationen und Feldnamen nachschlagen, mit `operation` Schema und Beispiel dieser einen Operation.
-Zitate, Aufgaben und Verweise · write
+Operationen von make_change und prepare_change · Zitate, Aufgaben, Verweise und Rücknahme
 prepare_create_knowledge_item|Zitat oder Gedanken anlegen. Eine PDF-Markierung erfordert PDF-Freigabe.
 prepare_update_knowledge_item|Bestehendes Wissenselement ändern.
 prepare_add_pdf_highlight|PDF-Markierung einem Wissenselement zuordnen. Erfordert PDF-Freigabe.
@@ -111,10 +114,10 @@ prepare_set_citation_style|Zitationsstil nach Prüfung des Ausgangsstils wechsel
 prepare_set_parent_reference|Einen Beitrag einem bestehenden Elternwerk zuordnen.
 prepare_merge_periodicals|Zwei Zeitschriften zusammenführen. Titel-IDs bleiben erhalten.
 prepare_set_reference_series|Reihe setzen, lösen oder anlegen.
+prepare_undo|Rücknahme eines unterstützten Vorgangs anhand der nativen Auftrags-ID planen.
 Sichern und anwenden · write
 create_archive|Projektarchiv einschliesslich Anhängen erstellen. Erfordert PDF-Freigabe und Schreibfreigabe.
 verify_archive_evidence|Archiv und Vergleichsstand auf einen verwendbaren Sicherheitsbeleg prüfen.
-prepare_undo|Rücknahme eines unterstützten Vorgangs anhand der nativen Auftrags-ID planen.
 apply_write_plan|Geprüften Plan ausführen. Bei `confirmation=each-plan` und immer beim Löschen eines Anhangs fragt vorher das Brückenfenster. `user-declined` heisst nicht bestätigt und nichts geändert. Bei Uploads ist bereits eine interne SDK-Speicherung möglich.
 save_project|Den angewendeten Stand mit dem gebundenen Plan-Hash speichern.
 compare_write_state|Aktuellen Zustand mit dem letzten Prüfpunkt vergleichen. Bei Zuordnungen zeigen changed_sections und links die Eltern-ID sowie die Werte vorher und nachher.

@@ -11,8 +11,8 @@ Get-FileHash -Algorithm SHA256 .\*.bundle
 Get-Content .\QUELLEN.sha256
 git clone .\citavi-file-bridge.bundle citavi-file-bridge
 git clone .\citavi-bridge-mcp.bundle citavi-bridge-mcp
-git -C citavi-file-bridge checkout --detach bruecke-10.1-v1.2.0
-git -C citavi-bridge-mcp checkout --detach v1.2.0
+git -C citavi-file-bridge checkout --detach bruecke-10.1-v1.3.0
+git -C citavi-bridge-mcp checkout --detach v1.3.0
 ```
 
 Für die Arbeit einen eigenen Branch in beiden Klonen anlegen. Der Remote eines Bundle-Klons ist eine lokale Datei. Vor einer Veröffentlichung das GitHub-Ziel und die Freigabe für die konkreten Commits prüfen.
@@ -52,7 +52,7 @@ uv lock --check --offline
 node desktop/test_launch.cjs
 & $py -B tools/document_tools.py --check
 & $py -B tools/pruefe_privatdaten.py
-& $py -B distribution/verify_release.py ..\citavi-file-bridge ..\Release-v1.2.0
+& $py -B distribution/verify_release.py ..\citavi-file-bridge ..\Release-v1.3.0
 ```
 
 Für optionale uv-Tests `CITAVI_TEST_UV` auf uv und `CITAVI_TEST_UV_CACHE` auf einen vorbereiteten Testcache setzen. `UV_TOOL_DIR` und `UV_TOOL_BIN_DIR` nur auf separate Testordner richten. Übersprungene Tests ausweisen. Die Tests verwenden künstliche Daten. Ein echtes Projekt ist dafür unnötig.
@@ -66,10 +66,10 @@ Für optionale uv-Tests `CITAVI_TEST_UV` auf uv und `CITAVI_TEST_UV_CACHE` auf e
 
 ## Schreibablauf und Sperren
 
-- `bridge_status` und `compare_write_state` prüfen. Ein neuer Plan beginnt mit `prepare_…`. Projekt, IDs, Felder, erwartete Ausgangswerte und Vorschau kontrollieren. Für Schreibzugriff sind passender Modus, Werkzeuggruppe `write` und die manuelle Schreibfreigabe nötig. Für automatische Archive und PDF-Inhalte ist die PDF-Freigabe separat erforderlich.
+- `bridge_status` und `compare_write_state` prüfen. Änderungen erledigt `make_change` samt Anwenden und Speichern. Soll ein Plan zuerst nur gezeigt werden, beginnt er mit `prepare_change`. Namen wie `prepare_undo` in diesem Dokument sind Operationen von `make_change` und `prepare_change` und als eigener Aufruf weiterhin gültig. Projekt, IDs, Felder und erwartete Ausgangswerte kontrollieren. Für Schreibzugriff sind passender Modus, Werkzeuggruppe `write` und die manuelle Schreibfreigabe nötig. Für automatische Archive und PDF-Inhalte ist die PDF-Freigabe separat erforderlich.
 - `apply_write_plan` erhält `plan_path` und `expected_plan_sha256`. Sicherungsnachweis und Archivanker prüfen lassen. Die tatsächliche Änderung wird mit dem Plan verglichen. Bei ausdrücklich verlangtem Speichern `save_project` mit genau dem Hash des ausstehenden Plans aufrufen. `sdk_dirty=false` ist keine Speicherbestätigung. Danach den Stand vergleichen.
 - Bei `failed-or-unknown`, Timeout oder Drift den Auftrag nie blind wiederholen. Freigabe ausschalten, Plan, Antwort, Journal und Sicherung aufbewahren. In Citavi und mit `compare_write_state` abgleichen, welche Änderungen stehen geblieben sind. Erst wenn die Ursache geklärt und der gewünschte Stand gesichert ist, mit manueller Freigabe und geprüftem Archiv `rebaseline_write_state` verwenden. `clear_permanent_save_block=true` nur nach Prüfung der Ursache und der Sicherung bei einer ausdrücklich aufzuhebenden Dauersperre. Keine Sperrdatei von Hand löschen.
-- Für unterstützte Rücknahmen `prepare_undo` mit der ursprünglichen Auftrags-ID und der passenden Undo-Operation aufrufen. Vorschau, Apply und Save erneut prüfen. Bei ungeklärter Rücknahme keinen Neuabgleich erzwingen. Archive nur getrennt wiederherstellen und vergleichen. Keine Titel löschen oder zusammenführen. Word-Felder hängen an den IDs.
+- Für unterstützte Rücknahmen den Aufruf aus `data.undo` der ursprünglichen Antwort verwenden. Fehlt diese Angabe, `prepare_undo` mit der ursprünglichen Auftrags-ID und der passenden Undo-Operation aufrufen. Danach das Ergebnis prüfen. Bei ungeklärter Rücknahme keinen Neuabgleich erzwingen. Archive nur getrennt wiederherstellen und vergleichen. Keine Titel löschen oder zusammenführen. Word-Felder hängen an den IDs.
 
 ## Grenzen und offene Nachweise
 
@@ -104,7 +104,7 @@ Im Testmodus kannst du zwischen Aufträgen in Citavi arbeiten. Bei einer Änderu
 
 ## Stammdaten ab 0.17.1
 
-`prepare_edit_periodicals(items)` erwartet 1 bis 25 Zeitschriften mit `periodical_id`, `expected_name` und mindestens einem Feld aus `name`, `standard_abbreviation`, `user_abbreviation_1`, `user_abbreviation_2`, `issn`, `eissn` und `pagination`. Fehlende Felder bleiben erhalten. Ein leerer Wert löscht eine Abkürzung oder Nummer und setzt die Paginierung auf Unknown. Ein Name muss bleiben. Das SDK bezeichnet Heftzählung mit InFascicles und jahrgangsweise Zählung mit Annually. Prüfe die Titel-IDs in `catalogue_changes` vor der Anwendung.
+`prepare_edit_periodicals(items)` erwartet 1 bis 25 Zeitschriften mit `periodical_id`, `expected_name` und mindestens einem Feld aus `name`, `standard_abbreviation`, `user_abbreviation_1`, `user_abbreviation_2`, `issn`, `eissn` und `pagination`. Fehlende Felder bleiben erhalten. Ein leerer Wert löscht eine Abkürzung oder Nummer und setzt die Paginierung auf Unknown. Ein Name muss bleiben. Das SDK bezeichnet Heftzählung mit InFascicles und jahrgangsweise Zählung mit Annually. Die betroffenen Titel stehen in `catalogue_changes`.
 
 `prepare_create_periodical(name, …)` akzeptiert dieselben optionalen Felder. `created_periodical_id` erscheint nach Anwendung. Erst speichern, dann die neue ID zuordnen. Das eigene Undo darf nur eine unveränderte, unbenutzte Anlage entfernen. `prepare_set_person_sex(items)` erwartet 1 bis 25 Einträge mit `person_id`, `expected_name` in der Form des Citavi-Vollnamens und `sex` aus Unknown, Female, Male oder Neutral. Für diese drei Werkzeuge gilt `undo-relations`. Bei `prepare_rename_person(person_id, sex=…)` lassen sich die Namen weglassen. Hier gilt `undo-persons`.
 
@@ -112,7 +112,7 @@ Bei `JournalArticle` und `UnpublishedWork` sind beide Richtungen zugelassen. Die
 
 ## Ergänzung B · 0.18.0
 
-Die Handliste lässt sich in drei Pläne aufteilen. Die Reihenfolge zählt nur innerhalb eines Sammelplans. Jeden Plan separat prüfen, anwenden und speichern.
+Die Handliste lässt sich in drei Pläne aufteilen. Die Reihenfolge zählt nur innerhalb eines Sammelplans. Jeden Plan separat anwenden und speichern.
 
 1. `prepare_edit_periodicals(items)` für Umbenennungen, Abkürzungen und Paginierung. Bei vielen zugeordneten Titeln die gemeldete Titelgrenze beachten.
 2. `prepare_composite_plan(steps)` mit zwei Schritten `create-periodical` (je `name`), einem Schritt `change-reference-type` mit allen vier Einträgen in `items`, danach zweimal `set-reference-periodical` mit `reference_id` und `periodical_from_step` gleich 1 bzw. 2. Im letzten `apply-batch` die Felder mit `edits` setzen. Ergebnis und Reihenfolge der neuen IDs stehen in `created_periodical_ids`. Zum Rückgängigmachen `undo-composite` verwenden.

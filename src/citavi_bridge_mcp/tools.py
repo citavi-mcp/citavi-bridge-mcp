@@ -27,14 +27,23 @@ def write_guidance(control, read_only, missing=False):
     elif control.get("comparison_required") and not control.get("initial_plan_binding"):
         step = "Rufe compare_write_state auf, prüfe die Unterschiede und verfolge einen freigegebenen Neuabgleich mit bridge_status."
     elif control.get("save_pending"):
-        if control.get("archive_anchor_valid") is False:
+        if control.get("bridge_release") != control.get("adapter_release"):
+            # Archives need matching releases, and an older bridge does not say whether it still accepts the save.
+            step = (f"Eine angewendete Änderung ist noch nicht gespeichert, und Brücke {control.get('bridge_release')} und Erweiterung "
+                    f"{control.get('adapter_release')} passen nicht zusammen. Bitte die Person, die Änderung in Citavi zu prüfen und dort "
+                    "selbst zu speichern. Danach das passende Add-on installieren, Citavi neu starten, neu verbinden und compare_write_state aufrufen.")
+        elif not control.get("pending_plan_sha256"):
+            step = ("Das Speichern ist gescheitert, und save_project nimmt diesen Plan nicht mehr an. Die Änderung steht nur in Citavi. "
+                    "Bitte die Person, sie dort zu prüfen, selbst zu speichern, Citavi neu zu starten und neu zu verbinden. "
+                    "Danach compare_write_state aufrufen.")
+        elif control.get("archive_anchor_valid") is False:
             step = (
                 "Für den ausstehenden Plan fehlt ein gültiger Archivnachweis: "
                 "create_archive, dann verify_archive_evidence und anschliessend "
                 "save_project mit archive_evidence_path ausführen."
             )
         else:
-            step = "Prüfe den ausstehenden Plan und speichere ihn mit save_project und seinem Plan-Hash."
+            step = "Ein angewendeter Plan ist noch nicht gespeichert. Sage es der Person und speichere ihn mit save_project und pending_plan_sha256."
     elif control.get("bridge_release") != control.get("adapter_release"):
         step = (f"Brücke {control.get('bridge_release')} und Erweiterung {control.get('adapter_release')} passen nicht zusammen, "
                 "installiere das passende Add-on und starte Citavi neu.")
@@ -43,14 +52,19 @@ def write_guidance(control, read_only, missing=False):
     elif missing:
         step = "Prüfe die Sicherheitsdaten und verbinde das Projekt erneut."
     elif not control.get("write_selected"):
-        step = "Prüfe den Plan und wähle im Brückenfenster Bis zum Speichern oder Ganze Sitzung."
+        step = "Die Person erlaubt das Schreiben im Brückenfenster, mit Ganze Sitzung für mehrere Änderungen oder mit Bis zum Speichern für eine. Danach genügt make_change."
     elif control.get("initial_plan_binding"):
-        step = "Erstelle einen ersten Plan und prüfe den Sicherungsnachweis vor dem Anwenden."
+        step = ("Der erste Plan braucht eine Sicherung: prepare_change, create_archive, verify_archive_evidence mit "
+                "snapshot_or_plan_path=plan_path, dann apply_write_plan mit archive_evidence_path und save_project. Für die Sicherung "
+                "gibt die Person im Brückenfenster PDF-Inhalte frei. Danach genügt make_change.")
     elif not control.get("bridge_writes_enabled") or control.get("sdk_dirty") or control.get("write_block_reason"):
         step = "Prüfe den Projektstand und offene Änderungen in Citavi vor dem nächsten Schreibauftrag."
+    elif control.get("archive_anchor_valid") is False:
+        step = ("Es fehlt eine Sicherung, die höchstens 24 Stunden alt ist. rebaseline_write_state ohne archive_evidence_path erstellt sie. "
+                "Dafür gibt die Person im Brückenfenster PDF-Inhalte frei.")
     else:
         ready = True
-        step = "Prüfe den Plan und den Archivnachweis vor apply_write_plan."
+        step = "Änderungen mit make_change ausführen. prepare_change nur, wenn die Person den Plan zuerst sehen will."
     return {"write_ready": ready, "next_step": step}
 
 
@@ -183,6 +197,9 @@ class Tools:
         selected = result.get("writeSelected") == "true"
         extra_control.update(safety_missing=result.get("safetyMissing") != "false", bridge_release=native, adapter_release=BRIDGE_RELEASE,
                              save_pending=result.get("savePending") == "true", write_selected=selected)
+        pending = result.get("savePendingPlan", "")
+        if extra_control["save_pending"] and re.fullmatch(r"[a-f0-9]{64}", pending):
+            extra_control["pending_plan_sha256"] = pending
         extra_control.update(write_guidance(extra_control, self.adapter_read_only,
                                             result.get("safetyMissing") != "false"))
         if result.get("confirmation") in {"each-plan", "off"}:

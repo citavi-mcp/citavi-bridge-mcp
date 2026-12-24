@@ -467,13 +467,13 @@ PERIODICAL_FIELDS = {
 PAGINATIONS = ("Unknown", "InFascicles", "Annually")
 SEX_VALUES = ("Unknown", "Female", "Male", "Neutral")
 CATALOGUE_SCHEMAS = {
-    "edit-periodicals": {"tool": "prepare_edit_periodicals", "items": "1..25",
+    "edit-periodicals": {"items": "1..25",
                          "required": ["periodical_id", "expected_name"], "changes": list(PERIODICAL_FIELDS),
                          "pagination": PAGINATIONS, "clear": "Leerer String, ausser name. Annually bedeutet jahrgangsweise."},
-    "create-periodical": {"tool": "prepare_create_periodical", "required": ["name"],
+    "create-periodical": {"required": ["name"],
                           "optional": list(PERIODICAL_FIELDS)[1:], "pagination": PAGINATIONS,
                           "result": "created_periodical_id"},
-    "set-person-sex": {"tool": "prepare_set_person_sex", "items": "1..25",
+    "set-person-sex": {"items": "1..25",
                        "required": ["person_id", "expected_name", "sex"], "sex": SEX_VALUES},
 }
 
@@ -576,9 +576,7 @@ REFERENCE_TYPE_PAIRS = {
 
 TYPE_CHANGE_SCHEMA = {
     "operation": "change-reference-type",
-    "tool": "prepare_change_reference_type",
-    "batch_tool": "prepare_change_reference_type_batch",
-    "batch": {"parameter": "items", "minItems": 1, "maxItems": 25},
+    "batch": {"operation": "change_reference_type_batch", "parameter": "items", "minItems": 1, "maxItems": 25},
     "allowed_pairs": REFERENCE_TYPE_PAIRS,
     "parameters": {
         "reference_id": "UUID des vorhandenen Titels",
@@ -1101,8 +1099,8 @@ WRITE_PROPOSAL_SCHEMAS: dict = {
     "workflow_notes": (
         "1) rebaseline_write_state ohne archive_evidence_path erstellt die .ctv6archive-Sicherung automatisch ueber Citavi, prueft sie und meldet job_id und running. Abschluss über bridge_status unter data.rebaseline_job prüfen. "
         "2) Nach erfolgreichem Neuabgleich gilt der 24h-Archiv-Anker fuer verkettete Plaene und Saves (auch ueber Makro-Neustarts hinweg nach exaktem compare_write_state); Ausnahme: remove-attachment erfordert stets einen frischen, exakten archive_evidence_path. "
-        "3) plan_sha256 ist der SHA-256 des kanonischen <writePlan>-XML-Elements (ohne UTF-8-BOM/XML-Deklaration), NICHT der rohe Datei-SHA-256 auf Disk; immer exakt den Wert aus prepare_write_plan.data.plan_sha256 uebergeben. "
-        "4) Bei prepare_import_record mit existing_id (nur PDF anhaengen) ist fields optional ({} oder weglassen); uebergebene Felder dienen ausschliesslich als lesende Identitaetspruefung (Assertion) und ueberschreiben den Bestand NICHT. "
+        "3) plan_sha256 ist der SHA-256 des kanonischen <writePlan>-XML-Elements (ohne UTF-8-BOM/XML-Deklaration), NICHT der rohe Datei-SHA-256 auf Disk; immer exakt data.plan_sha256 des Plans uebergeben. "
+        "4) Bei import_record mit existing_id (nur PDF anhaengen) ist fields optional ({} oder weglassen); uebergebene Felder dienen ausschliesslich als lesende Identitaetspruefung (Assertion) und ueberschreiben den Bestand NICHT. "
         "5) ShortTitle erlaubt maximal 100 UTF-16-Codeeinheiten. Automatischen ShortTitle nach einer Personen- oder Titelaenderung am selben Titel in einem separaten Plan bearbeiten. "
         "Bei automatischem ShortTitle nach Title und rename-person die Personenverknuepfungen am selben Titel separat aendern. "
         "Insgesamt hoechstens 50 Feldwerte auch ueber alle Schritte. CitationKey setzt Aktivierung in Citavi und einen eigenen Plan voraus. "
@@ -1515,7 +1513,7 @@ def _dropped_warning(label: str, dropped: dict[str, str], parent_field: str, ref
     text = f"{label}: nicht übernommen: {', '.join(sorted(dropped))}."
     if reference_type == "Contribution" and dropped.get(parent_field):
         text += (f" Das Elternwerk «{dropped[parent_field][:300]}» muss im Projekt bestehen und über"
-                 " prepare_import_record mit parent_reference_id zugeordnet werden.")
+                 " import_record mit parent_reference_id zugeordnet werden.")
     return [text]
 
 

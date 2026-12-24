@@ -40,14 +40,14 @@ public static class CitaviPortableConnection {
                 StandardOutputEncoding=System.Text.Encoding.UTF8,StandardErrorEncoding=System.Text.Encoding.UTF8};
             start.EnvironmentVariables["PYTHONDONTWRITEBYTECODE"]="1";start.EnvironmentVariables["PYTHONUTF8"]="1";
             child=new System.Diagnostics.Process {StartInfo=start};
-            string errorLog=System.IO.Path.Combine(logs,token+"-stderr.log");var errors=new System.Collections.Generic.List<string>();int waited=0;
+            string errorLog=System.IO.Path.Combine(logs,token+"-stderr.log");var errors=new System.Collections.Generic.List<string>();var ending=new System.Diagnostics.Stopwatch();
             child.OutputDataReceived+=delegate(object sender,System.Diagnostics.DataReceivedEventArgs e){Log(System.IO.Path.Combine(logs,token+"-stdout.log"),e.Data);};
             child.ErrorDataReceived+=delegate(object sender,System.Diagnostics.DataReceivedEventArgs e){Log(errorLog,e.Data);lock(errors)errors.Add(e.Data);};
             if(!child.Start())throw new System.Exception("Python konnte nicht starten");child.BeginOutputReadLine();child.BeginErrorReadLine();
             poll.Tick+=delegate {
                 if(child.HasExited){bool ok=child.ExitCode==0;
-                    // The last lines can arrive shortly after the exit. Wait for them, but at most about three seconds.
-                    if(!ok){bool ended;lock(errors)ended=errors.Contains(null);if(!ended&&++waited<10)return;}
+                    // The last lines can arrive shortly after the exit. Wait for them, but at most three seconds.
+                    if(!ok){ending.Start();bool ended;lock(errors)ended=errors.Contains(null);if(!ended&&ending.ElapsedMilliseconds<3000)return;}
                     poll.Stop();form.Text=(ok?"Verbunden":"Fehler")+" - "+baseTitle;
                     if(ok){view.Connection("Verbunden","Bereit für Anfragen. Dieses Fenster offen lassen.");return;}
                     string code=Find(errors,"Citavi activation failed: "),reason=Find(errors,"Kurz: "),action=Find(errors,"Hinweis: ");

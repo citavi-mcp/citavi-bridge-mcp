@@ -1,4 +1,4 @@
-# Citavi Bridge 1.2.0 als Makro
+# Citavi Bridge 1.3.0 als Makro
 
 > **Inoffizielle Erweiterung** · Citavi Bridge wird unabhängig von Lumivero entwickelt. Es besteht keine Partnerschaft mit dem Hersteller von Citavi. Eine offizielle Unterstützung oder Empfehlung durch Lumivero liegt nicht vor.
 
@@ -17,7 +17,7 @@ Prüfe vor dem Entpacken die SHA-256-Prüfsumme des ZIPs. Du brauchst Windows, C
 
 Beim ersten Mal lädt uv Python und weitere Bausteine aus dem Internet. Das kann einige Minuten dauern, ohne dass du einen Fortschritt siehst. Lass Claude Desktop so lange offen.
 
-Aktiviere die Erweiterung erneut. [Vollständige Anleitung mit typischen Pfaden und Hilfe](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.2.0/docs/KI-EINRICHTUNG.md)
+Aktiviere die Erweiterung erneut. [Vollständige Anleitung mit typischen Pfaden und Hilfe](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.3.0/docs/KI-EINRICHTUNG.md)
 
 ## Passenden Ordner wählen
 
@@ -53,7 +53,7 @@ Zum Entfernen genügt es, das Brückenfenster zu schließen und die entpackte Ma
 
 Die Freigabe für **PDF-Inhalte** ist bei jedem Start aus. Nur bei Bedarf einschalten. Sie erlaubt auch Datei-Exporte und Sicherungen mit Anhängen. Bereits in Citavi gespeicherte Wissenselemente und frühere Kopien bleiben lesbar. Die Schreibfreigabe ist davon getrennt. Sie erlaubt der KI, geprüfte Pläne auszuführen. Mit dem Häkchen **Jede Änderung einzeln bestätigen** zeigt das Fenster vorher alle alten und neuen Werte und wartet auf deinen Klick auf **Anwenden**. Das Häkchen ist am Anfang aus, und das Fenster merkt sich deine Wahl. Vor dem Löschen eines Anhangs, dem Aufheben einer Speichersperre und dem Schreiben mit einer ungeprüften Citavi-Version fragt es immer. Beim Start werden entbehrliche Exporte abgeschlossener Sitzungen nach 48 Stunden aufgeräumt.
 
-[Werkzeuge und Argumente](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.2.0/docs/WERKZEUGE.md) · [MIT und Hinweise zu ClaudeCitavi von Dennis Hertell](../NOTICE.md)
+[Werkzeuge und Argumente](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.3.0/docs/WERKZEUGE.md) · [MIT und Hinweise zu ClaudeCitavi von Dennis Hertell](../NOTICE.md)
 
 ## Hilfe zur Brücke
 

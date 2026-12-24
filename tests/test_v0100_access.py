@@ -50,13 +50,18 @@ class Access(unittest.TestCase):
         self.assertFalse(write_guidance(control, False, missing=True)["write_ready"])
         for change in (dict(bridge_release="0.11.0"), dict(write_selected=False), dict(sdk_dirty=True),
                        dict(comparison_required=True), dict(permanent_save_blocked=True), dict(initial_plan_binding=True),
-                       dict(save_pending=True), dict(bridge_writes_enabled=False), dict(outcome="failed-or-unknown")):
+                       dict(save_pending=True), dict(archive_anchor_valid=False), dict(bridge_writes_enabled=False), dict(outcome="failed-or-unknown")):
             value = write_guidance(dict(control, **change), False)
             self.assertFalse(value["write_ready"], change)
             self.assertTrue(value["next_step"])
             if "bridge_release" in change:
                 for version in (BRIDGE_RELEASE, "0.11.0"):
                     self.assertIn(version, value["next_step"])
+            for key, steps in (("initial_plan_binding", ("prepare_change", "create_archive", "snapshot_or_plan_path=plan_path", "archive_evidence_path", "save_project")),
+                               ("archive_anchor_valid", ("rebaseline_write_state ohne archive_evidence_path",))):
+                if key in change:
+                    places = [value["next_step"].index(step) for step in steps]
+                    self.assertEqual(places, sorted(places))
 
     def test_legacy_macro_cannot_bypass_pdf_switch(self):
         from citavi_bridge_mcp.write_transport import PlanWriteTransport
@@ -176,4 +181,4 @@ class Distribution(unittest.TestCase):
         tables = (ROOT / "docs/WERKZEUGE.md").read_text(encoding="utf8")
         listed = re.findall(r"^\| `([a-z_]+)` \|", tables, re.M)
         self.assertEqual(sorted(names), sorted(listed))
-        self.assertEqual(len(names), 86)
+        self.assertEqual(len(names), 88)

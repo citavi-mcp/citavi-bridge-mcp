@@ -49,19 +49,19 @@ Auch dafür reicht `search,analysis`. [Alle Werkzeuggruppen](docs/WERKZEUGE.md).
 | Dubletten und Word | `find_duplicates`, `list_word_placeholders`, `plan_chapter_category_diff` | `analysis` |
 | Ähnliche Titel und Gedanken | `semantic_search` | `semantic` |
 | Anhänge und Volltext | `list_attachments`, `pdf_extract_text`, `pdf_search_text` | `pdf` |
-| Geprüfte Änderungen | `prepare_field_edits`, `prepare_create_person`, `prepare_change_reference_type`, `prepare_attach_epub` | `write` |
+| Geprüfte Änderungen | `make_change`, `prepare_change`, `apply_write_plan`, `run_pdf_import_batch` | `write` |
 
-**[Alle 86 Werkzeuge nachschlagen](docs/WERKZEUGE.md)** · Mit Pflichtargumenten, Optionen und typischen Abläufen. Die verfügbaren Werkzeuge hängen vom Einrichtungszustand und den gewählten Gruppen ab.
+**[Alle Werkzeuge nachschlagen](docs/WERKZEUGE.md)** · Mit Pflichtargumenten, Optionen und typischen Abläufen. Die verfügbaren Werkzeuge hängen vom Einrichtungszustand und den gewählten Gruppen ab.
 
 ## Deine Freigaben
 
 **Schreibfreigabe** startet immer auf **Nein**. **Bis zum Speichern** gilt für einen geprüften Vorgang bis zum Speichern oder Neuabgleich. **Ganze Sitzung** erlaubt mehrere Vorgänge bis zum Schliessen. Bei einem Fehler kann die Brücke die Freigabe früher zurücksetzen und nennt den Grund. Bei **PDF-Inhalte** kannst du jederzeit zwischen Aufträgen **Freigeben** oder **Ausschalten** wählen. Die zusätzliche Offline-Freigabe bleibt freiwillig und endet nach spätestens 24 Stunden.
 
-Mit der Schreibfreigabe führt die KI geprüfte Pläne ohne weitere Rückfrage aus. Setze das Häkchen **Jede Änderung einzeln bestätigen**, wenn du jeden Plan zuerst sehen willst. Dann zeigt das Brückenfenster alle alten und neuen Werte und wartet auf deinen Klick auf **Anwenden**. Ohne Antwort innert zwei Minuten, mit **Abbrechen** oder mit **Esc** ändert sich nichts, und die Schreibfreigabe steht wieder auf **Nein**. Bis zu zehn Importe können gemeinsam erscheinen und brauchen dann nur eine Antwort. Das Häkchen ist am Anfang aus, und das Fenster merkt sich deine Wahl. Vor dem Löschen eines Anhangs, dem Aufheben einer Speichersperre und dem Schreiben mit einer ungeprüften Citavi-Version fragt es immer.
+Mit der Schreibfreigabe führt die KI geprüfte Pläne ohne weitere Rückfrage aus. Änderungen erledigt sie in einem Schritt und nennt danach die alten Feldwerte. Setze das Häkchen **Jede Änderung einzeln bestätigen**, wenn du jeden Plan zuerst sehen willst. Dann zeigt das Brückenfenster alle alten und neuen Werte und wartet auf deinen Klick auf **Anwenden**. Ohne Antwort innert zwei Minuten, mit **Abbrechen** oder mit **Esc** ändert sich nichts, und die Schreibfreigabe steht wieder auf **Nein**. Bis zu zehn Importe können gemeinsam erscheinen und brauchen dann nur eine Antwort. Das Häkchen ist am Anfang aus, und das Fenster merkt sich deine Wahl. Vor dem Löschen eines Anhangs, dem Aufheben einer Speichersperre und dem Schreiben mit einer ungeprüften Citavi-Version fragt es immer.
 
 **PDF-Inhalte** sind zu Sitzungsbeginn gesperrt. Auch der binäre Export eines Anhangs, Markierungen mit PDF-Zugriff und neue Sicherungen mit Dateien brauchen die Freigabe. Bereits als Zitat oder Notiz erfasster Text kann weiterhin in Suchergebnissen erscheinen. Ausgaben können an den Anbieter deines KI-Clients gelangen.
 
-**Schreiben** braucht einen passenden Modus, die Werkzeuggruppe `write` und eine lokale Bestätigung. Der lokale Schreibmodus `LocalWrites` ist **experimentell**. Verwende dafür nur eine Kopie deines Projekts, weil der Praxistest mit einer echten `.ctv6` noch aussteht. Prüfe den Plan vor der Anwendung. Bei unklarem Ausgang zuerst den Zustand vergleichen. [Freigaben, Sicherungen und Grenzen](docs/ZUGRIFF.md)
+**Schreiben** braucht einen passenden Modus, die Werkzeuggruppe `write` und eine lokale Bestätigung. Der lokale Schreibmodus `LocalWrites` ist **experimentell**. Verwende dafür nur eine Kopie deines Projekts, weil der Praxistest mit einer echten `.ctv6` noch aussteht. Prüfe danach das Ergebnis in Citavi. Bei unklarem Ausgang zuerst den Zustand vergleichen. [Freigaben, Sicherungen und Grenzen](docs/ZUGRIFF.md)
 
 ## Hilfe und Fehlermeldungen
 
@@ -71,7 +71,7 @@ Nenne die Versionen von Citavi und der Brücke, die Startvariante, den Modus und
 
 ## Entwicklung und Betrieb
 
-Version **1.2.0** bindet [citavi-file-bridge](https://github.com/citavi-mcp/citavi-file-bridge/tree/bruecke-10.1-v1.2.0) mit dem Planformat `10.1-rc15` ein. Die genaue Herkunft steht im [Brückenmanifest](docs/BRIDGE-HERKUNFT.json).
+Version **1.3.0** bindet [citavi-file-bridge](https://github.com/citavi-mcp/citavi-file-bridge/tree/bruecke-10.1-v1.3.0) mit dem Planformat `10.1-rc15` ein. Die genaue Herkunft steht im [Brückenmanifest](docs/BRIDGE-HERKUNFT.json).
 
 [Agentenanleitung](AGENTS.md) · [Portable Einrichtung](PORTABLE.md) · [Pakete bauen](distribution/README.md) · [Neu aufsetzen und sichern](docs/WIEDERAUFBAU.md) · [Neuerungen und frühere Versionen](docs/HISTORIE.md)
 
@@ -91,4 +91,4 @@ Im Testmodus kannst du zwischen Aufträgen in Citavi arbeiten. Bei einer Änderu
 
 ## Zeitschriften, Dokumententypen und Personen
 
-Zeitschriften lassen sich ohne Titel anlegen oder in Gruppen bis 25 Einträgen bearbeiten. Für die jahrgangsweise Paginierung wähle `Annually`. Die Brücke vergleicht die erwarteten Namen und zeigt betroffene Titel vor der Anwendung. Auch bei einer blossen Grossschreibung bleibt die ID erhalten. Beide Richtungen zwischen `JournalArticle` und `UnpublishedWork` sind möglich. Beim Ausblenden der Zeitschrift bleibt ihre Zuordnung erhalten. Ein explizit angegebenes Geschlecht hat Vorrang vor der automatischen Zuordnung. Verwende nur bestätigte Angaben.
+Zeitschriften lassen sich ohne Titel anlegen oder in Gruppen bis 25 Einträgen bearbeiten. Für die jahrgangsweise Paginierung wähle `Annually`. Die Brücke vergleicht die erwarteten Namen, und die Antwort nennt die betroffenen Titel. Auch bei einer blossen Grossschreibung bleibt die ID erhalten. Beide Richtungen zwischen `JournalArticle` und `UnpublishedWork` sind möglich. Beim Ausblenden der Zeitschrift bleibt ihre Zuordnung erhalten. Ein explizit angegebenes Geschlecht hat Vorrang vor der automatischen Zuordnung. Verwende nur bestätigte Angaben.

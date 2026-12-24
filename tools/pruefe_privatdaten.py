@@ -76,7 +76,7 @@ def scan(root: Path, terms: tuple[str, ...] = ()) -> dict:
                 # modified screenshots must be reviewed before distribution.
                 if path.relative_to(root).as_posix() == 'docs/brueckenfenster.png':
                     import hashlib
-                    if hashlib.sha256(path.read_bytes()).hexdigest() != 'd85c76299574e8f72f6145cc0b4840b0556701b883fb44e4b44726a37eb166ee':
+                    if hashlib.sha256(path.read_bytes()).hexdigest() != '74a22340d514ca2fbd963577ea36b1a5c7fe60e612a65bfd5da866645b783203':
                         report(path, 'unreviewed-ui-image')
                     continue
                 text = path.read_text(encoding='utf-8-sig')

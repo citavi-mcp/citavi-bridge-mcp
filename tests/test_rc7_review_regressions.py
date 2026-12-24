@@ -16,7 +16,7 @@ import uuid
 import xml.etree.ElementTree as ET
 import zipfile
 
-from mcp import Client
+from mcp import Client, MCPError
 
 REPO = Path(__file__).resolve().parents[1]
 if str(REPO) not in sys.path:
@@ -27,7 +27,7 @@ import host_adapter as host
 import setup
 from citavi_bridge_mcp.index import INDEX_SCHEMA_VERSION, SnapshotIndex, build_index_from_snapshot
 from citavi_bridge_mcp.safety import BridgeError
-from citavi_bridge_mcp.server import create_server
+from citavi_bridge_mcp.server import FOLDED_TOOLS, create_server
 from citavi_bridge_mcp.toolsets import READONLY_TOOLSETS, parse_toolsets
 from citavi_bridge_mcp.write_proposals import EDITABLE_FIELDS, build_add_pdf_highlight_proposal, build_apply_batch_proposal
 from citavi_bridge_mcp.write_transport import PlanWriteTransport, hash_dotnet_outer_xml
@@ -75,8 +75,8 @@ class Rc7ReviewRegressionTests(unittest.IsolatedAsyncioTestCase):
                 ("core", False, 7),
                 ("all-readonly", False, 40),
                 ("all", False, 40),
-                ("write", mode != "readonly", 51 if mode != "readonly" else 7),
-                ("all-readonly,write", mode != "readonly", 84 if mode != "readonly" else 40),
+                ("write", mode != "readonly", 18 if mode != "readonly" else 7),
+                ("all-readonly,write", mode != "readonly", 51 if mode != "readonly" else 40),
             ):
                 srv = host.build_server(conn, kit_id, machine, root=REPO, probe=_alive, toolsets=ts_raw)
                 async with Client(srv) as client:
@@ -84,13 +84,22 @@ class Rc7ReviewRegressionTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(len(names), expect_count, f"mode={mode} ts={ts_raw!r}")
                     self.assertTrue({"setup_status", "setup_rebind"}.issubset(names), f"mode={mode} ts={ts_raw!r}")
                     self.assertEqual("apply_write_plan" in names, expect_write, f"mode={mode} ts={ts_raw!r}")
-                    self.assertEqual("prepare_write_plan" in names, expect_write, f"mode={mode} ts={ts_raw!r}")
+                    self.assertEqual("prepare_change" in names, expect_write, f"mode={mode} ts={ts_raw!r}")
                     self.assertEqual("compare_write_state" in names, expect_write, f"mode={mode} ts={ts_raw!r}")
                     self.assertEqual("verify_archive_evidence" in names, expect_write, f"mode={mode} ts={ts_raw!r}")
-                    self.assertEqual("prepare_set_reference_series" in names, expect_write, f"mode={mode} ts={ts_raw!r}")
-                    for tool in ("prepare_change_reference_type", "prepare_change_reference_type_batch",
-                                 "prepare_create_person", "prepare_attach_epub", "prepare_set_person_sex", "prepare_edit_periodicals", "prepare_create_periodical"):
-                        self.assertEqual(tool in names, expect_write, f"{tool}: mode={mode} ts={ts_raw!r}")
+                    self.assertEqual("prepare_remove_attachment" in names, expect_write, f"mode={mode} ts={ts_raw!r}")
+                    # Planning tools are operations of prepare_change. Only a writing session answers to their names.
+                    self.assertFalse(names & set(FOLDED_TOOLS.values()), f"mode={mode} ts={ts_raw!r}")
+                    if expect_write:
+                        planned = await client.call_tool("prepare_create_person", {})
+                        self.assertEqual(planned.structured_content["control"]["code"], "missing-tool-arguments")
+                    else:
+                        for tool in ("prepare_change", "prepare_create_person", "prepare_attach_epub"):
+                            try:
+                                # A tool that only refuses the call would answer with a control block.
+                                self.assertIsNone((await client.call_tool(tool, {})).structured_content, tool)
+                            except MCPError:
+                                pass
 
         # LocalTest rejected before any tool registration
         fx = Fixture(self.root / "fx-local-matrix", cloud=False)

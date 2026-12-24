@@ -38,7 +38,7 @@ Write-Output 'Macro compiled without warnings'
 $loader = New-Object SwissAcademic.Citavi.Shell.AddOnLoader
 $addon = $loader.LoadBinary((Join-Path $payload 'CitaviBridge.dll'))
 if (!$addon -or $addon.HostingForm.ToString() -ne 'MainForm' -or $addon.GetType().FullName -ne 'CitaviBridge.AddOn' -or
-    $addon.GetType().Assembly.GetName().Version.ToString() -ne '1.2.0.0') { throw 'Native loader failed' }
+    $addon.GetType().Assembly.GetName().Version.ToString() -ne '1.3.0.0') { throw 'Native loader failed' }
 Write-Output "Citavi AddOnLoader PASS ($($addon.HostingForm), $($addon.GetType().FullName))"
 
 # No form is opened. Only a matching command may be consumed, even with no live host.

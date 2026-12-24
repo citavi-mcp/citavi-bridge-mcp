@@ -36,7 +36,7 @@ Das entscheidet nur die Person vor dem Bildschirm, im Brückenfenster. Kein MCP-
 
 | Einstellung | Wirkung |
 | --- | --- |
-| Häkchen **Jede Änderung einzeln bestätigen** aus (am Anfang) | Geprüfte Pläne laufen mit der Schreibfreigabe ohne weitere Rückfrage. |
+| Häkchen **Jede Änderung einzeln bestätigen** aus (am Anfang) | Geprüfte Pläne laufen mit der Schreibfreigabe ohne weitere Rückfrage. Die KI plant und speichert eine Änderung in einem Schritt und nennt danach die alten Feldwerte. |
 | Häkchen gesetzt | Vor jedem Plan zeigt das Fenster alle alten und neuen Werte und wartet höchstens zwei Minuten auf den Klick auf **Anwenden**. Die Schaltfläche wird erst aktiv, wenn die Liste bis zum Ende gelesen ist, und die Eingabetaste löst sie nie aus. Auch ein Neuabgleich mit Abweichungen fragt nach. |
 | Immer | Das Fenster fragt, bevor ein Anhang gelöscht oder eine Speichersperre aufgehoben wird, und einmal je Sitzung vor dem Schreiben mit einer ungeprüften Citavi-Version. |
 

@@ -111,13 +111,14 @@ class Server(unittest.IsolatedAsyncioTestCase):
         """Limits with a little room. Raise one only for a tool or a sentence that is worth it in every conversation."""
         for sets, mode, listing, words in (("core", "readonly", 3_900, 1_800), ("core,search,analysis", "readonly", 18_500, 1_500),
                                            ("all-readonly", "readonly", 29_500, 1_500),
-                                           ("all-readonly,write", "CloudOriginalWrites", 70_000, 2_500)):
+                                           ("all-readonly,write", "CloudOriginalWrites", 42_000, 2_500)):
             with self.subTest(sets=sets):
                 server, tools = await self.tools(sets, mode)
                 self.assertLess(size([tool.model_dump(mode="json", by_alias=True, exclude_none=True) for tool in tools]), listing)
                 self.assertLess(len(server.instructions), words)
                 for tool in tools:
-                    self.assertLess(len(tool.description), 800, tool.name)
+                    # prepare_change stands for 35 tools.
+                    self.assertLess(len(tool.description), 3_600 if tool.name == "prepare_change" else 800, tool.name)
 
     async def test_the_model_still_learns_what_protects_the_project(self):
         server, tools = await self.tools("all-readonly,write", "CloudOriginalWrites")
@@ -128,7 +129,7 @@ class Server(unittest.IsolatedAsyncioTestCase):
         for name, words in {"apply_write_plan": ("nie automatisch wiederholen", "data.plan_sha256", "immer beim Löschen eines Anhangs", "user-declined"),
                             "rebaseline_write_state": ("endgültig gelöscht", "clear_permanent_save_block", "keep_previous_archives"),
                             "prepare_remove_attachment": ("confirm_delete=true",),
-                            "prepare_import_record": ("überschreiben nichts",)}.items():
+                            "prepare_change": ("ändert noch nichts", "data.import_warnings der Person nennen", "describe_write_schemas")}.items():
             for part in words:
                 self.assertIn(part, texts[name], name)
 
@@ -169,6 +170,8 @@ class Server(unittest.IsolatedAsyncioTestCase):
                     one = await client.call_tool("describe_write_schemas", {"operation": operation})
                     self.assertFalse(one.is_error)
                     self.assertLess(size(one.structured_content["data"]), 6_000)
+            record = (await client.call_tool("describe_write_schemas", {"operation": "import_record"})).structured_content["data"]
+            self.assertIn("überschreiben nichts", record["call"]["description"])
 
 
 class Writing(unittest.IsolatedAsyncioTestCase):

@@ -6,8 +6,8 @@ using SwissAcademic.Citavi.Shell;
 using SwissAcademic.Controls;
 
 [assembly: AssemblyTitle("Citavi Bridge")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 [assembly: System.Runtime.InteropServices.Guid("216b359c-d00b-44d8-8fc3-f17cff630381")]
 
 namespace CitaviBridge

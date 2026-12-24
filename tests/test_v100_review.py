@@ -177,7 +177,7 @@ class R6ToolAnnotations(TempDirCase):
         "search_references", "semantic_search",
     }
     DESTRUCTIVE = {"apply_write_plan", "prepare_remove_attachment", "rebaseline_write_state", "run_pdf_import_batch",
-                   "save_project"}
+                   "save_project", "make_change"}
     OPEN_WORLD = {"lookup_identifier"}
 
     async def test_annotations_match_the_fixed_table(self):

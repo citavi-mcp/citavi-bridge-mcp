@@ -2,6 +2,33 @@
 
 Zur Installation der aktuellen Version siehe die [Startseite](../README.md).
 
+## Neu in 1.3.0
+
+Diese Version ist mit automatischen Tests und den Citavi-Programmbibliotheken geprüft, aber noch nicht in einem laufenden Citavi. Probiere Änderungen zuerst mit einem Testprojekt aus.
+
+### Änderungen in einem Schritt
+
+- Die KI plant, wendet an und speichert eine Änderung mit einem einzigen Aufruf (`make_change`) statt mit dreien und fragt dafür nicht nach. Das gilt auch für Zusammenführungen, Typwechsel und Importe. Die Brücke prüft dabei dasselbe wie bisher, und die Schreibfreigabe gilt unverändert.
+- Die Antwort nennt bei Feldern die alten Werte, bei Zusammenführungen die betroffenen Titel, bei Importen die nicht übernommenen Angaben und, wo die Brücke eine Rücknahme kennt, gleich den Aufruf dafür. Er steht neu auch in der Antwort von `apply_write_plan`.
+- Schlägt das Speichern fehl oder lässt sich eine Änderung nicht vollständig nachprüfen, steht das ausdrücklich in der Antwort. Die Änderung wird dann nicht wiederholt.
+- Geht eine Antwort verloren, nennt `bridge_status` den Plan, der angewendet, aber noch nicht gespeichert ist. Die KI kann ihn dann nachträglich speichern. Ist das Speichern gescheitert, beschreibt der Status den Weg zurück.
+- Willst du jede Änderung vorher sehen, setze im Brückenfenster das Häkchen **Jede Änderung einzeln bestätigen**. Einen einzelnen Plan zeigt dir die KI auch auf Wunsch.
+- Vor dem Löschen eines Anhangs fragt das Brückenfenster weiterhin immer.
+
+### Kürzere Werkzeugliste
+
+- 35 Planungswerkzeuge erscheinen als ein einziges, `prepare_change`. Mit allen Werkzeuggruppen ist die Liste dadurch 38 Prozent kürzer, mit `write` allein 60 Prozent. Gemessen sind Zeichen, die Tokenzahl hängt vom Modell ab.
+- Die bisherigen Namen wie `prepare_field_edits` funktionieren weiterhin.
+- `describe_write_schemas` erklärt jede Operation einzeln, mit Aufruf, Regeln und erlaubten Werten.
+
+### Schnellere Antworten
+
+- Die Brücke schaut zehnmal statt dreimal pro Sekunde nach neuen Aufträgen. Jeder Auftrag beginnt dadurch im Schnitt eine Zehntelsekunde früher.
+
+### Vor dem Update
+
+- Aktualisiere Add-on oder Makro und die Erweiterung gemeinsam. Unterschiedliche Versionen dürfen nicht schreiben. [So geht das Update](KI-EINRICHTUNG.md#update-und-hilfe)
+
 ## Neu in 1.2.0
 
 Diese Version ist mit automatischen Tests und den Citavi-Programmbibliotheken geprüft, aber noch nicht in einem laufenden Citavi. Probiere Änderungen zuerst mit einem Testprojekt aus.

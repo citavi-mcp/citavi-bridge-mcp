@@ -193,14 +193,14 @@ class WriteTransportTests(unittest.IsolatedAsyncioTestCase):
         async with Client(server) as client:
             listing = await client.list_tools()
             names = {t.name for t in listing.tools}
-            self.assertTrue({"prepare_write_plan", "apply_write_plan", "save_project", "rebaseline_write_state"}.issubset(names))
+            self.assertTrue({"prepare_change", "apply_write_plan", "save_project", "rebaseline_write_state"}.issubset(names))
             for tool in listing.tools:
                 self.assertFalse(tool.input_schema["additionalProperties"])
                 self.assertIsNotNone(tool.output_schema)
             self.assertEqual(
                 {tool.name for tool in listing.tools if tool.annotations.destructive_hint},
                 {"prepare_remove_attachment", "apply_write_plan", "save_project", "rebaseline_write_state",
-                 "run_pdf_import_batch"},
+                 "run_pdf_import_batch", "make_change"},
             )
 
             # Step 1: prepare_write_plan (no project mutation)

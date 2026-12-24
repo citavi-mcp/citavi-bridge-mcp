@@ -1,13 +1,13 @@
 {
   "schema": 1,
-  "tag": "bruecke-10.1-v1.2.0",
-  "commit": "641ecd71a022511470516ca99efd9a6a4e058407",
+  "tag": "bruecke-10.1-v1.3.0",
+  "commit": "3ef82808c10a691f397fbb4ccf69816a4481afa8",
   "implementationVersion": "10.1-rc15",
-  "assemblySha256": "b134e552a894ddcdb0a91200b701aa53952a7ed7dea9574dcca733817d36c47e",
+  "assemblySha256": "2a168364296ec0a986924cfe3e8c8737b723c0b8f4a5d1b5d43e9deb194adca2",
   "sources": [
     {
       "path": "src/CitaviBridge.cs.in",
-      "sha256": "3cb5ed7f34b7710924df32347b3815a13f0b55413339d5b138e6313fc08e94a8"
+      "sha256": "8de24e4c10b4b9b7eb2ef635bbe4c0c4b15c2d72d20f2b7e9af03ebc98064019"
     },
     {
       "path": "src/CloudAttachmentUpload.cs",

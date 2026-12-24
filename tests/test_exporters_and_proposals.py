@@ -13,7 +13,7 @@ from mcp import Client
 from citavi_bridge_mcp.exporters import format_bibtex, format_csl_json
 from citavi_bridge_mcp.index import build_index_from_snapshot
 from citavi_bridge_mcp.safety import BridgeError
-from citavi_bridge_mcp.server import create_server
+from citavi_bridge_mcp.server import FOLDED_TOOLS, create_server
 from citavi_bridge_mcp.write_transport import PlanWriteTransport, hash_dotnet_outer_xml
 from fixtures import Fixture
 from test_index import CAT1, GRP1, KI1, KW1, R1, R2, SAMPLE_SNAPSHOT, TASK1
@@ -162,14 +162,17 @@ class ExportersAndProposalsMcpTests(unittest.IsolatedAsyncioTestCase):
         async with Client(server) as client:
             listing = await client.list_tools()
             names = {t.name for t in listing.tools}
-            self.assertTrue(expected_typed_tools.issubset(names))
+            # The list shows them as operations of prepare_change. Called by name they still work, as below.
+            self.assertTrue(expected_typed_tools.issubset(FOLDED_TOOLS.values()))
+            self.assertFalse(expected_typed_tools & names)
+            self.assertIn("prepare_change", names)
             for tool in listing.tools:
                 self.assertFalse(tool.input_schema["additionalProperties"])
                 self.assertIsNotNone(tool.output_schema)
             self.assertEqual(
                 {tool.name for tool in listing.tools if tool.annotations.destructive_hint},
                 {"prepare_remove_attachment", "apply_write_plan", "save_project", "rebaseline_write_state",
-                 "run_pdf_import_batch"},
+                 "run_pdf_import_batch", "make_change"},
             )
 
             # 1. prepare_field_edit (incl. XML-special chars safely escaped)

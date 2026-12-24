@@ -2,7 +2,7 @@
 
 > **Inoffizielle Erweiterung** · Citavi Bridge wird unabhängig von Lumivero entwickelt. Es besteht keine Partnerschaft mit dem Hersteller von Citavi. Eine offizielle Unterstützung oder Empfehlung durch Lumivero liegt nicht vor.
 
-**Citavi Bridge 1.2.0 · Citavi 7.5 für Windows · Juristische Forschung**
+**Citavi Bridge 1.3.0 · Citavi 7.5 für Windows · Juristische Forschung**
 
 «Habe ich beim Basler Kommentar zum ZGB überall Jahr und Auflage eingetragen?» Für eine solche Prüfliste reichen die Literaturangaben. Beginne mit einem unkritischen Beispielprojekt. Die Brücke lässt Änderungen und PDF-Inhalte zunächst gesperrt.
 
@@ -35,7 +35,7 @@ Für den Start brauchst du Citavi 7.5 auf Windows, Claude Desktop und [uv](https
 
 **Schreibfreigabe** startet immer auf **Nein**. **Bis zum Speichern** gilt für einen geprüften Vorgang bis zum Speichern oder Neuabgleich. **Ganze Sitzung** erlaubt mehrere Vorgänge bis zum Schliessen. Bei einem Fehler kann die Brücke die Freigabe früher zurücksetzen und nennt den Grund. Bei **PDF-Inhalte** kannst du jederzeit zwischen Aufträgen **Freigeben** oder **Ausschalten** wählen. Die zusätzliche Offline-Freigabe bleibt freiwillig und endet nach spätestens 24 Stunden.
 
-Mit der Schreibfreigabe führt die KI geprüfte Pläne ohne weitere Rückfrage aus. Setze das Häkchen **Jede Änderung einzeln bestätigen**, wenn du jeden Plan zuerst sehen willst. Dann zeigt das Brückenfenster alle alten und neuen Werte und wartet auf deinen Klick auf **Anwenden**. Ohne Antwort innert zwei Minuten, mit **Abbrechen** oder mit **Esc** ändert sich nichts, und die Schreibfreigabe steht wieder auf **Nein**. Bis zu zehn Importe können gemeinsam erscheinen und brauchen dann nur eine Antwort. Das Häkchen ist am Anfang aus, und das Fenster merkt sich deine Wahl. Vor dem Löschen eines Anhangs, dem Aufheben einer Speichersperre und dem Schreiben mit einer ungeprüften Citavi-Version fragt es immer.
+Mit der Schreibfreigabe führt die KI geprüfte Pläne ohne weitere Rückfrage aus. Änderungen erledigt sie in einem Schritt und nennt danach die alten Feldwerte. Setze das Häkchen **Jede Änderung einzeln bestätigen**, wenn du jeden Plan zuerst sehen willst. Dann zeigt das Brückenfenster alle alten und neuen Werte und wartet auf deinen Klick auf **Anwenden**. Ohne Antwort innert zwei Minuten, mit **Abbrechen** oder mit **Esc** ändert sich nichts, und die Schreibfreigabe steht wieder auf **Nein**. Bis zu zehn Importe können gemeinsam erscheinen und brauchen dann nur eine Antwort. Das Häkchen ist am Anfang aus, und das Fenster merkt sich deine Wahl. Vor dem Löschen eines Anhangs, dem Aufheben einer Speichersperre und dem Schreiben mit einer ungeprüften Citavi-Version fragt es immer.
 
 ## Welchen Ordner brauche ich?
 
@@ -57,7 +57,7 @@ Richte für den Schreibbetrieb einen **separaten neuen Verbindungsordner** ein. 
 
 - **Lokal (experimentell)** verwende eine Kopie deines Projekts. Gib der KI den exakten Namen und den kompletten Pfad zur `.ctv6`-Datei. Bitte sie um `setup_initialize` mit `project_name`, `project_path`, `write_mode="LocalWrites"` und `confirm_local_writes=true`. Das gilt nur bei deiner ausdrücklichen Zustimmung. Eine Einrichtung ohne Bestätigung bleibt gesperrt.
 - **Cloud** gib dem Assistenten für die manuelle Einrichtung den Namen und die Projektadresse aus Citavi Web. Verwende `project_name`, `cloud_id` und den gewünschten Cloud-Modus. `CloudOriginalWrites` verlangt zusätzlich `confirm_original_writes=true` und deine ausdrückliche Zustimmung.
-- **In beiden Fällen** muss die KI-App die Werkzeuggruppe `all-readonly,write` aktivieren. Add-on oder Makro müssen zum Modus der neuen Verbindung passen. Beim Add-on beendest du dafür Citavi, startest `Installieren.ps1`, wählst **Bestehende Verbindung aktualisieren** und die neue `machine.json`. Beim Makro öffnest du die Datei aus dem Ordner mit dem Namen des Modus. Passt etwas nicht, nennt Citavi beide Seiten. Prüfe die Sicherung, lies den Änderungsplan und gib Änderungen im Brückenfenster selbst frei. Speichern ist ein eigener Schritt. Nach einer Fehlermeldung zuerst vergleichen, niemals blind wiederholen.
+- **In beiden Fällen** muss die KI-App die Werkzeuggruppe `all-readonly,write` aktivieren. Add-on oder Makro müssen zum Modus der neuen Verbindung passen. Beim Add-on beendest du dafür Citavi, startest `Installieren.ps1`, wählst **Bestehende Verbindung aktualisieren** und die neue `machine.json`. Beim Makro öffnest du die Datei aus dem Ordner mit dem Namen des Modus. Passt etwas nicht, nennt Citavi beide Seiten. Die Schreibfreigabe gibst du im Brückenfenster selbst. Die KI kündigt eine Änderung kurz an und speichert sie gleich. Willst du jede zuerst bestätigen, setze dort das Häkchen **Jede Änderung einzeln bestätigen**. Nach einer Fehlermeldung zuerst vergleichen, niemals blind wiederholen.
 - Wähle bei **PDF-Inhalte** zuerst **Freigeben** und zum Widerruf **Ausschalten**. Der Schalter gilt für diese Sitzung. Die Freigabe erlaubt auch den Export von Anhängen und das Erstellen neuer Archive mit Dateien. Für eine automatische Sicherung ist die Freigabe erforderlich. Du kannst stattdessen einen passenden geprüften Archivbeleg verwenden.
 
 ## Typische Speicherorte
@@ -94,7 +94,7 @@ Bei `running` ist der Auftrag gestartet und nennt unter `data.archives_to_prune_
 4. Die einmalige Aktualisierung der Werkzeugliste ist nötig, wenn Claude noch die fünf Einrichtungswerkzeuge anzeigt. Der laufende Einrichtungsprozess kann die vollständigen Werkzeuge erst nach einem Neustart anbieten. Schalte die Erweiterung einmal aus und ein oder starte Claude Desktop neu. Bei normalen Sitzungen entfällt das.
 5. Prüfe `bridge_status` und **Verbunden**. Bei abweichenden Versionen zuerst beide Komponenten abgleichen. Bei einer Sperre kein zweites Apply auslösen. `Diagnose kopieren` liefert nur den technischen Zustand. Prüfe vor dem Weitergeben trotzdem den kopierten Text.
 
-[Werkzeuge](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.2.0/docs/WERKZEUGE.md) · [Freigaben](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.2.0/docs/ZUGRIFF.md)
+[Werkzeuge](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.3.0/docs/WERKZEUGE.md) · [Freigaben](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.3.0/docs/ZUGRIFF.md)
 
 ## Optional im Add-on · In Citavi weiterarbeiten
 

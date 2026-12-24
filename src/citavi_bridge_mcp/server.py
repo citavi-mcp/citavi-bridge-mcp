@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
 import json
 import re
 from pathlib import Path
@@ -13,6 +15,7 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import StrictBool, StrictInt, StrictStr, TypeAdapter
 
 from . import __version__
+from .changes import folded_tools, operation_key, signatures
 from .citability import check_citability as run_citability_check
 from .client import FileClient
 from .config import BRIDGE_TAG, Config
@@ -20,7 +23,7 @@ from .hints import PLAIN_LANGUAGE, hint_for_code
 from .index import ALLOWED_LIST_FULL_FILTERS, INDEX_SCHEMA_VERSION, SnapshotIndex, missing_index
 from .project_check import run_project_check
 from .provenance import compact_code, loaded_code
-from .safety import BridgeError, format_error_envelope
+from .safety import BridgeError, format_error_envelope, xml as parse_xml
 from . import pdf_index
 from .tools import Tools, invoke, invoke_offline, write_guidance
 from .toolsets import INDEX_TOOLSETS, resolve_toolsets
@@ -270,6 +273,8 @@ _TOOL_ARG_SPECS: dict[str, dict[str, tuple[str, bool]]] = {
         "limit": ("int", False),
     },
     # write (double-gated: requires BOTH "write" in toolsets AND authorized write_mode)
+    "prepare_change": {"operation": ("str", True), "arguments": ("dict", True)},
+    "make_change": {"operation": ("str", True), "arguments": ("dict", True)},
     "prepare_write_plan": {
         "proposal_xml": ("str", True),
         "name": ("str", False),
@@ -550,6 +555,10 @@ _TOOL_ARG_SPECS: dict[str, dict[str, tuple[str, bool]]] = {
     },
 }
 
+# Planning tools the list shows as operations of make_change and prepare_change. Clients can still call them by name.
+FOLDED_TOOLS = folded_tools(_TOOL_ARG_SPECS)
+OPERATION_TOOLS = ("prepare_change", "make_change")
+
 # Preserve legacy exports for any existing tests importing ARGUMENTS / REQUIRED
 ARGUMENTS = {k: set(v) for k, v in _TOOL_ARG_SPECS.items() if k in {
     "bridge_status", "list_references", "get_field", "export_snapshot", "plan_word_chapters",
@@ -591,6 +600,8 @@ def _check_arg_type(kind: str, value) -> bool:
             and all(type(x) is str for x in item.get("target_ids", []))
             for item in value
         )
+    if kind == "dict":
+        return isinstance(value, dict)
     if kind == "dict_list":
         return isinstance(value, list) and all(isinstance(item, dict) for item in value)
     if kind == "str_list|none":
@@ -634,12 +645,29 @@ def _check_arg_type(kind: str, value) -> bool:
     return False
 
 
+def _argument_error(spec: dict[str, tuple[str, bool]], args) -> str | None:
+    if not isinstance(args, dict):
+        return "invalid-tool-arguments"
+    if set(args) - set(spec):
+        return "unknown-tool-arguments"
+    if {key for key, (_, required) in spec.items() if required} - set(args):
+        return "missing-tool-arguments"
+    if any(not _check_arg_type(spec[key][0], value) for key, value in args.items()):
+        return "invalid-tool-argument-type"
+    return None
+
+
 # Trace values for support. In a successful answer they only cost tokens. The status tools and every failure still name them.
 # Writing tools keep the session and the request number, because an undo can need them.
 _TRACE = ("attempt_id", "adapter_code")
 _READ_TRACE = (*_TRACE, "request_id", "session", "write_mode", "index_snapshot_sha256")
 _EMPTY = (None, "", [], {})
 _STATUS_TOOLS = ("bridge_status", "index_status", "setup_status")
+# What apply_write_plan reports for the step that follows. make_change takes that step itself.
+_APPLY_DETAILS = frozenset({
+    "plan_journal", "checkpoint_file", "sdk_save_during_apply", "sdk_upload_save_count", "upload_outcome", "requires_final_save",
+    "diff_verified", "highlight_diff_verified", "verification_scope", "verification_warnings", "apply_outcome", "next_action", "saved",
+})
 
 
 def _without_empty(value, record: bool):
@@ -778,6 +806,7 @@ def create_server(
 
     registered_specs: dict[str, dict[str, tuple[str, bool]]] = {}
     reading_tools: set[str] = set()
+    planners: dict = {}  # Registered planning tools that the list leaves out, with their functions.
 
     async def short_answers(ctx, call_next):
         """Outermost, so that everything inside, above all the audit log, still sees the full answer."""
@@ -792,19 +821,8 @@ def create_server(
         if ctx.method == "tools/call" and isinstance(ctx.params, dict):
             name = ctx.params.get("name")
             raw_args = ctx.params.get("arguments")
-            args = {} if raw_args is None else raw_args
-            error = None
             spec = registered_specs.get(name)
-            if spec is not None:
-                required_keys = {k for k, (_, req) in spec.items() if req}
-                if not isinstance(args, dict):
-                    error = "invalid-tool-arguments"
-                elif set(args) - set(spec):
-                    error = "unknown-tool-arguments"
-                elif required_keys - set(args):
-                    error = "missing-tool-arguments"
-                elif any(not _check_arg_type(spec[k][0], v) for k, v in args.items()):
-                    error = "invalid-tool-argument-type"
+            error = None if spec is None else _argument_error(spec, {} if raw_args is None else raw_args)
             if error:
                 cur_w_auth, cur_w_mode = _current_write_state()
                 err_ctrl = {
@@ -820,6 +838,7 @@ def create_server(
                 return result({"control": err_ctrl, "data": {}})
         reply = await call_next(ctx)
         if ctx.method == "tools/list":
+            reply["tools"] = [tool for tool in reply["tools"] if tool["name"] not in planners]
             for tool in reply["tools"]:
                 tool["inputSchema"] = {**_slim_schema(tool["inputSchema"]), "additionalProperties": False}
                 tool["outputSchema"] = {
@@ -832,13 +851,14 @@ def create_server(
 
     server_name = f"Citavi Bridge ({write_mode})" if write_authorized else "Citavi Bridge (Read-Only)"
     write_clause = (
-        "Schreiben: prepare_* plant nur und ändert nichts, apply_write_plan führt den Plan aus, save_project speichert danach. "
+        "Schreiben: make_change erledigt eine Änderung in einem Schritt. Nur wenn die Person den Plan zuerst sehen will: prepare_change plant, "
+        "ohne etwas zu ändern, apply_write_plan führt den Plan aus, save_project speichert danach. "
         "1) Verlangt bridge_status einen Neuabgleich, bei freigegebenem Schreiben und freigegebenen PDF-Inhalten "
         "rebaseline_write_state ohne archive_evidence_path aufrufen. Das erstellt auch die Sicherung. "
         "data.archives_to_prune_on_success nennt ältere automatische Sicherungen, die bei Erfolg endgültig gelöscht werden. "
         "Mit bridge_status warten, bis data.rebaseline_job.state=completed und write_ready=true. "
-        "2) Mehrere Änderungen in einem Plan bündeln (prepare_composite_plan, bis 15 Schritte), der Person kurz sagen, was sich "
-        "ändert, dann anwenden und speichern. Ein Schema bei Bedarf einzeln mit describe_write_schemas(operation) holen. "
+        "2) Der Person kurz sagen, was sich ändert, und ohne Rückfrage ausführen. Mehrere Änderungen in einem Plan bündeln (composite_plan, bis 15 Schritte). "
+        "Ein Schema bei Bedarf einzeln mit describe_write_schemas(operation) holen. "
         "3) Das Brückenfenster fragt vor jeder Änderung nach, wenn bridge_status confirmation=each-plan meldet, sonst nur vor dem "
         "Löschen eines Anhangs, dem Aufheben einer Speichersperre und einmal bei ungeprüfter Citavi-Version. Kündige den Klick an, der Aufruf wartet bis zu zwei Minuten. "
         "Bei user-declined wurde nichts geändert: nicht wiederholen, sondern nachfragen. "
@@ -1117,6 +1137,20 @@ def create_server(
             return payload
 
     server_op_lock = asyncio.Lock()
+    lock_held = ContextVar("lock_held", default=False)
+
+    @asynccontextmanager
+    async def exclusive():
+        """server_op_lock for a whole chain of write steps. A step inside the chain runs under the lock already held."""
+        if lock_held.get():
+            yield
+            return
+        async with server_op_lock:
+            mark = lock_held.set(True)
+            try:
+                yield
+            finally:
+                lock_held.reset(mark)
 
     async def _call_unlocked(tool_name: str, *, include_module_hashes: bool = False, **arguments) -> CallToolResult:
         payload = await asyncio.to_thread(_serialized_invoke, tool_name, arguments)
@@ -1166,11 +1200,11 @@ def create_server(
         return result(payload)
 
     async def call_write(tool_name: str, **arguments) -> CallToolResult:
-        async with server_op_lock:
+        async with exclusive():
             return await _call_write_unlocked(tool_name, **arguments)
 
     async def call_prepare_typed(proposal_builder, name: str) -> CallToolResult:
-        async with server_op_lock:
+        async with exclusive():
             payload = await asyncio.to_thread(
                 _serialized_write,
                 "prepare_write_plan",
@@ -1180,11 +1214,17 @@ def create_server(
             payload["control"]["adapter_code"] = code_compact
             return result(payload)
 
-    def register(name: str, *, tool_annotations: ToolAnnotations = annotations):
+    def register(name: str, *, tool_annotations: ToolAnnotations = annotations, description: str | None = None):
         registered_specs[name] = _TOOL_ARG_SPECS[name]
         if tool_annotations.read_only_hint:
             reading_tools.add(name)
-        return server.tool(name=name, annotations=tool_annotations)
+        add = server.tool(name=name, description=description, annotations=tool_annotations)
+
+        def keep(function):
+            if name in FOLDED_TOOLS.values():
+                planners[name] = function
+            return add(function)
+        return keep
 
     # --- Toolset: core (always active) ---
 
@@ -1628,6 +1668,47 @@ def create_server(
     # --- Toolset: write (double-gated: requires BOTH "write" toolset AND authorized write_mode) ---
     if write_authorized:
 
+        async def _arguments_schema(tool: str, via: str = "make_change") -> dict:
+            listed = next(item for item in await server.list_tools() if item.name == tool)
+            return {"tool": via, "operation": tool.removeprefix("prepare_"), "description": listed.description,
+                    "arguments_schema": {**_slim_schema(listed.input_schema), "additionalProperties": False}}
+
+        def _proposal_operation(proposal_xml: str) -> str | None:
+            try:
+                return parse_xml(proposal_xml.encode("utf-8"), 4 * 1024 * 1024).get("operation")
+            except (BridgeError, UnicodeError):
+                return None  # The planning tool names the error.
+
+        async def _planner(operation: str, arguments: dict, via: str = "prepare_change"):
+            """The planning function of an operation. Otherwise a BridgeError that shows how to call it."""
+            tool = FOLDED_TOOLS.get(operation_key(operation))
+            if tool is None:
+                raise BridgeError("unknown-write-operation", valid_operations=sorted(FOLDED_TOOLS))
+            error = _argument_error(_TOOL_ARG_SPECS[tool], arguments)
+            if error:
+                raise BridgeError(error, call=await _arguments_schema(tool, via))
+            if tool == "prepare_write_plan" and _proposal_operation(arguments["proposal_xml"]) == "remove-attachment":
+                raise BridgeError("attachment-removal-has-its-own-tool")
+            return planners[tool]
+
+        def _refused(exc: BridgeError, **control) -> CallToolResult:
+            payload = _format_bridge_error(exc)
+            payload["control"].update(control, adapter_code=code_compact)
+            return result(payload)
+
+        @register("prepare_change", tool_annotations=local_artifacts, description=(
+            "Plant eine Änderung und ändert noch nichts, für Personen, die den Plan zuerst sehen wollen. Danach apply_write_plan und save_project. "
+            "Sonst make_change mit denselben Angaben. operation und ihre arguments "
+            "(? = freiwillig, [] = Liste): " + signatures(_TOOL_ARG_SPECS) + ". edits: {reference_id, field, value}. assignments: "
+            "{reference_id, expected_ids, target_ids}. steps: je {operation, ...} aus describe_write_schemas(\"composite-plan\"). Regeln, Typen und erlaubte Werte einer Operation "
+            "vor dem ersten Gebrauch mit describe_write_schemas(operation) holen. data.import_warnings der Person nennen."))
+        async def prepare_change(operation: StrictStr, arguments: dict) -> CallToolResult:
+            try:
+                plan = await _planner(operation, arguments)
+            except BridgeError as exc:
+                return _refused(exc)
+            return await plan(**arguments)
+
         @register("prepare_write_plan", tool_annotations=local_artifacts)
         async def prepare_write_plan(
             proposal_xml: StrictStr,
@@ -1719,7 +1800,7 @@ def create_server(
             delete_empty_source: StrictBool = False,
             name: StrictStr = "merge-persons-plan",
         ) -> CallToolResult:
-            """Erstellt einen Schreibplan zum Zusammenfuehren zweier Personen/Organisationen (source_person_id -> target_person_id; auch ueber Org/Person-Unterschiede hinweg). Mit delete_empty_source=true wird die leer gewordene Quellperson nach expliziter Freigabe entfernt (nur bei 0 verbleibenden Titeln/Reihen/Links, vollstaendig per undo-persons wiederherstellbar)."""
+            """Erstellt einen Schreibplan zum Zusammenfuehren zweier Personen/Organisationen (source_person_id -> target_person_id; auch ueber Org/Person-Unterschiede hinweg). Mit delete_empty_source=true wird die leer gewordene Quellperson entfernt (nur bei 0 verbleibenden Titeln/Reihen/Links, vollstaendig per undo-persons wiederherstellbar)."""
             return await call_prepare_typed(
                 lambda: build_merge_persons_proposal(
                     source_person_id,
@@ -1804,7 +1885,7 @@ def create_server(
             collaborators: list[StrictStr] | None = None,
             name: StrictStr = "type-change",
         ) -> CallToolResult:
-            """Plant einen Typwechsel mit gleicher Titel-ID. Elternwerk und Rollen bleiben ohne Angabe erhalten. Leerer String loest das Elternwerk, [] leert eine Rolle. Vor Apply type_changes[].hidden_fields pruefen."""
+            """Plant einen Typwechsel mit gleicher Titel-ID. Elternwerk und Rollen bleiben ohne Angabe erhalten. Leerer String loest das Elternwerk, [] leert eine Rolle. type_changes[].hidden_fields nennt ausgefuellte Felder, die der neue Typ nicht zeigt."""
             item = dict(reference_id=reference_id, expected_type=expected_type, target_type=target_type,
                         parent_reference_id=parent_reference_id, authors=authors, editors=editors, collaborators=collaborators)
             return await call_prepare_typed(lambda: build_change_reference_type_proposal([item]), name)
@@ -1813,7 +1894,7 @@ def create_server(
         async def prepare_change_reference_type_batch(
             items: list[dict], name: StrictStr = "type-changes",
         ) -> CallToolResult:
-            """Plant 1 bis 25 Typwechsel gemeinsam mit einem Save und Undo. Eintraege wie prepare_change_reference_type ohne name. Schema ueber describe_write_schemas(operation='change-reference-type')."""
+            """Plant 1 bis 25 Typwechsel gemeinsam mit einem Save und Undo. Eintraege wie change_reference_type, aber ohne name. Schema ueber describe_write_schemas(operation='change-reference-type')."""
             return await call_prepare_typed(lambda: build_change_reference_type_proposal(items), name)
 
         @register("prepare_composite_plan", tool_annotations=local_artifacts)
@@ -1844,7 +1925,7 @@ def create_server(
                     "remoteVerified": False,
                     "adapter_read_only": not cur_w_auth,
                     "adapter_code": code_compact,
-                    "hint": "Moegliche Dubletten im Index gefunden. Fuer echte Dubletten nutze prepare_import_record mit allow_new_despite und allow_new_reason; fuer falsche Index-Treffer kann allow_duplicates=true verwendet werden (Citavis Live-Dublettenpruefung bleibt aktiv).",
+                    "hint": "Moegliche Dubletten im Index gefunden. Fuer echte Dubletten nutze import_record mit allow_new_despite und allow_new_reason; fuer falsche Index-Treffer kann allow_duplicates=true verwendet werden (Citavis Live-Dublettenpruefung bleibt aktiv).",
                 }
                 if cur_w_auth:
                     ctrl["write_mode"] = cur_w_mode
@@ -1889,7 +1970,7 @@ def create_server(
             allow_duplicates: StrictBool = False,
             name: StrictStr = "import-bibtex-plan",
         ) -> CallToolResult:
-            """Parst 1-15 BibTeX-Eintraege, prueft vorab im lokalen Index auf Dubletten und erstellt einen import-record- oder composite-plan. data.import_warnings nennt nicht uebernommene Felder und unklare Angaben; vor dem Anwenden dem Nutzer zeigen."""
+            """Parst 1-15 BibTeX-Eintraege, prueft vorab im lokalen Index auf Dubletten und erstellt einen import-record- oder composite-plan. data.import_warnings nennt nicht uebernommene Felder und unklare Angaben. Diese der Person nennen."""
             return await _prepare_text_import(parse_bibtex_entries, bibtex, allow_duplicates, name)
 
         @register("prepare_import_csl_json", tool_annotations=local_artifacts)
@@ -1898,7 +1979,7 @@ def create_server(
             allow_duplicates: StrictBool = False,
             name: StrictStr = "import-csl-plan",
         ) -> CallToolResult:
-            """Parst 1-15 CSL-JSON-Eintraege, prueft vorab im lokalen Index auf Dubletten und erstellt einen import-record- oder composite-plan. data.import_warnings nennt nicht uebernommene Felder und unklare Angaben; vor dem Anwenden dem Nutzer zeigen."""
+            """Parst 1-15 CSL-JSON-Eintraege, prueft vorab im lokalen Index auf Dubletten und erstellt einen import-record- oder composite-plan. data.import_warnings nennt nicht uebernommene Felder und unklare Angaben. Diese der Person nennen."""
             return await _prepare_text_import(parse_csl_json_entries, csl_json, allow_duplicates, name)
 
         @register("prepare_attach_epub", tool_annotations=local_artifacts)
@@ -1976,12 +2057,111 @@ def create_server(
             except Exception:
                 return False
 
+        async def _save_and_refresh_unlocked(**arguments) -> CallToolResult:
+            res = await _call_write_unlocked("save_project", **arguments)
+            try:
+                sc = getattr(res, "structured_content", None) or getattr(res, "structuredContent", None)
+                if (
+                    isinstance(sc, dict)
+                    and sc.get("control", {}).get("outcome") == "success"
+                    and sc.get("data", {}).get("saved") is True
+                ):
+                    refreshed = await _refresh_index_nonfatal_unlocked()
+                    updated = {
+                        "control": dict(sc.get("control", {})),
+                        "data": {**dict(sc.get("data", {})), "index_refreshed": refreshed},
+                    }
+                    return result(updated)
+            except Exception:
+                pass
+            return res
+
         destructive_write = ToolAnnotations(
             readOnlyHint=False,
             destructiveHint=True,
             idempotentHint=False,
             openWorldHint=False,
         )
+
+        async def _phase(step, mode: str) -> dict:
+            """The payload of one step of make_change. An error or a broken answer must not hide what the steps before it did."""
+            try:
+                payload = dict((await step).structured_content)
+                if isinstance(payload["control"]["outcome"], str) and isinstance(payload["data"], dict):
+                    return payload
+            except Exception:
+                pass
+            return {"control": {"outcome": "failed-or-unknown", "code": "write-step-error", "session": get_session(),
+                                "adapter_read_only": False, "write_mode": mode, "remoteVerified": False, "safe_to_retry_after_fix": False,
+                                "hint": hint_for_code("write-step-error"), "adapter_code": code_compact}, "data": {}}
+
+        _ARCHIVE_FOR_PLAN = (
+            "Der Plan bleibt gültig, make_change nicht wiederholen. Es fehlt eine Sicherung, die höchstens 24 Stunden alt ist: create_archive, "
+            "dann verify_archive_evidence mit snapshot_or_plan_path=plan_path, dann apply_write_plan mit plan_path, expected_plan_sha256=plan_sha256 und dem "
+            "Beleg als archive_evidence_path, danach save_project. Für die Sicherung gibt die Person im Brückenfenster PDF-Inhalte frei. "
+            "Danach genügt make_change wieder.")
+
+        @register("make_change", tool_annotations=destructive_write, description=(
+            "Plant, wendet an und speichert jede Änderung in einem Schritt, mit denselben Prüfungen wie einzeln. operation und arguments wie bei "
+            "prepare_change. Vorher der Person kurz sagen, was sich ändert, und nicht auf eine Antwort warten. Wer jede Änderung bestätigen will, "
+            "stellt das im Brückenfenster ein. Die Antwort nennt alte Feldwerte (data.field_changes), betroffene Titel und alte Zuordnungen "
+            "(data.catalogue_changes), Hinweise zum Import (data.import_warnings), "
+            "verborgene Felder nach einem Typwechsel (data.type_changes) und den Aufruf für die Rücknahme (data.undo). "
+            "change-applied-not-saved: angewendet, aber nicht gespeichert. Nur nach rejected-* und behobener Ursache wiederholen, "
+            "sonst und bei ausbleibender Antwort zuerst bridge_status aufrufen."))
+        async def make_change(operation: StrictStr, arguments: dict) -> CallToolResult:
+            try:
+                plan = await _planner(operation, arguments, "make_change")
+            except BridgeError as exc:
+                return _refused(exc)
+            async with exclusive():
+                mode = _current_write_state()[1]
+                prepared = await _phase(plan(**arguments), mode)
+                if prepared["control"]["outcome"] != "success":
+                    return result(prepared)
+                planned = prepared["data"]
+                sha = planned["plan_sha256"]
+                # Nobody has to look at the plan first, so the reply says what it would have shown.
+                facts = {"operation": planned["operation"], "plan_sha256": sha,
+                         **{key: planned[key] for key in ("field_changes", "catalogue_changes", "periodical_assignments", "type_changes",
+                                                          "import_warnings") if planned.get(key)}}
+                if planned["sdk_save_during_apply"] is not False:
+                    facts["sdk_save_during_apply"] = planned["sdk_save_during_apply"]
+                # Only the first step reports that the session is a new one.
+                moved = {key: prepared["control"][key] for key in ("session_changed", "previous_session") if key in prepared["control"]}
+                pinned = {"expected_session": prepared["control"].get("session") or get_session(), "expected_write_mode": mode}
+                applied = await _phase(_call_write_unlocked(
+                    "apply_write_plan", **pinned, plan_path=planned["plan_path"], expected_plan_sha256=sha), mode)
+                if applied["control"]["outcome"] != "success":
+                    # Evidence belongs to the exact snapshot in this plan, so another make_change could not use it.
+                    without_archive = (applied["control"]["outcome"].startswith("rejected-")
+                                       and "archiv" in str(applied["data"].get("bridge_error", "")).lower())
+                    return result({"control": {**applied["control"], **moved}, "data": {
+                        **applied["data"], **facts, "failed_step": "apply_write_plan", "plan_path": planned["plan_path"],
+                        **({"next_step": _ARCHIVE_FOR_PLAN} if without_archive else {})}})
+                done = applied["data"]
+                facts.update({key: value for key, value in done.items() if key not in _APPLY_DETAILS and value not in _EMPTY})
+                saved = None
+                if done.get("verification_scope") == "full" and not done.get("verification_warnings"):
+                    saved = await _phase(_save_and_refresh_unlocked(plan_sha256=sha, **pinned), mode)
+                    if saved["control"]["outcome"] == "success" and saved["data"].get("saved") is True:
+                        return result({"control": {**saved["control"], **moved, "applied": True}, "data": {**facts, **saved["data"]}})
+                return result({
+                    "control": {
+                        **{key: applied["control"][key] for key in ("session", "request_id", "adapter_read_only", "write_mode",
+                                                                    "adapter_code", "remoteVerified") if key in applied["control"]},
+                        **moved,
+                        "outcome": "failed-or-unknown", "code": "change-applied-not-saved", "applied": True, "project_mutated": True,
+                        # A refused save changed nothing. After any other failure only bridge_status knows. An attachment in a cloud
+                        # project is uploaded and saved while the plan is applied, so there is no plain no.
+                        "saved": False if planned["sdk_save_during_apply"] is False and (
+                            saved is None or saved["control"]["outcome"].startswith("rejected-")) else None,
+                        "safe_to_retry_after_fix": False, "hint": hint_for_code("change-applied-not-saved"),
+                    },
+                    "data": {**facts, "verification_scope": done.get("verification_scope"),
+                             "verification_warnings": done.get("verification_warnings", []),
+                             **({"save_project": saved} if saved else {})},
+                })
 
         @register("prepare_remove_attachment", tool_annotations=destructive_write)
         async def prepare_remove_attachment(
@@ -2219,7 +2399,10 @@ def create_server(
         async def describe_write_schemas(
             operation: StrictStr | None = None,
         ) -> CallToolResult:
-            """Ohne operation: gültige Schreiboperationen, bearbeitbare Felder und Hinweise zum Ablauf. Mit operation: Schema und Beispiel dieser einen Operation."""
+            """Ohne operation: gültige Schreiboperationen, bearbeitbare Felder und Hinweise zum Ablauf. Mit operation: Aufruf, Schema und Beispiel dieser einen Operation."""
+            tool = FOLDED_TOOLS.get(operation_key(operation)) if operation is not None else None
+            call = {"call": await _arguments_schema(tool)} if tool else {}
+
             def _describe():
                 from .write_transport import ALLOWED_PLAN_OPERATIONS
 
@@ -2228,7 +2411,13 @@ def create_server(
                 workflows = {**CATALOGUE_SCHEMAS, _PDF_BATCH["operation"]: _PDF_BATCH, "change-reference-type": TYPE_CHANGE_SCHEMA}
                 valid_ops = sorted(set(ALLOWED_PLAN_OPERATIONS) | workflows.keys())
                 if operation is not None:
-                    resolved_op = "apply-batch" if operation == "field-edits" else operation
+                    resolved_op = operation.strip()
+                    resolved_op = "apply-batch" if resolved_op == "field-edits" else resolved_op
+                    if resolved_op not in valid_ops and call:
+                        plan_op = resolved_op.replace("_", "-").removeprefix("prepare-")
+                        resolved_op = {"field-edit": "apply-batch", "field-edits": "apply-batch"}.get(plan_op, plan_op)
+                        if resolved_op not in valid_ops:
+                            return {"readScope": "adapter-schema", "remoteVerified": False}, {"operation": resolved_op, **call}
                     if resolved_op not in valid_ops:
                         raise BridgeError(
                             "unknown-write-operation",
@@ -2238,6 +2427,7 @@ def create_server(
                     data: dict = {
                         "operation": resolved_op,
                         "max_field_changes": WRITE_PROPOSAL_SCHEMAS["max_field_changes"],
+                        **call,
                     }
                     wanted = ()
                     if resolved_op in ("apply-batch", "composite-plan", "change-reference-type"):
@@ -2247,7 +2437,7 @@ def create_server(
                                    "import_record_fields")
                     data.update({key: WRITE_PROPOSAL_SCHEMAS[key] for key in wanted})
                     if resolved_op == "import-record":
-                        data["epub"] = {"tool": "prepare_attach_epub", "existing_only": True,
+                        data["epub"] = {"operation": "attach_epub", "existing_only": True,
                                         "required": ["reference_type", "existing_id", "epub_path", "epub_sha256"],
                                         "optional": ["notes", "name"]}
                     if resolved_op in workflows:
@@ -2280,7 +2470,7 @@ def create_server(
             allow_duplicate: StrictBool = False,
             name: StrictStr = "knowledge-item-plan",
         ) -> CallToolResult:
-            """Erstellt einen Schreibplan fuer ein neues Zitat ('quotation' mit reference_id) oder einen eigenen Gedanken ('thought', ohne page_range)."""
+            """Plant ein neues Zitat (kind=quotation mit reference_id) oder einen eigenen Gedanken (kind=thought, ohne reference_id und page_range). quotation_type: DirectQuotation, IndirectQuotation, Summary, Comment, Highlight, QuickReference oder None."""
             return await call_prepare_typed(
                 lambda: build_create_knowledge_item_proposal(
                     kind=kind,
@@ -2336,7 +2526,7 @@ def create_server(
             expected_pdf_sha256: StrictStr = "",
             name: StrictStr = "pdf-highlight-plan",
         ) -> CallToolResult:
-            """Erstellt einen Schreibplan fuer eine PDF-Markierung (ueber Quads aus pdf_search_text oder search_text; match_index=0 waehlt ausdruecklich den ersten Treffer, None belaesst Mehrdeutigkeit streng)."""
+            """Plant eine PDF-Markierung über quads aus pdf_search_text oder über search_text. match_index=0 wählt ausdrücklich den ersten Treffer, ohne Angabe wird ein mehrdeutiger Treffer abgelehnt. color: Yellow, Red, Green, Blue, Orange oder #RRGGBB."""
             return await call_prepare_typed(
                 lambda: build_add_pdf_highlight_proposal(
                     knowledge_item_id,
@@ -2466,7 +2656,7 @@ def create_server(
             target_style_id: StrictStr,
             name: StrictStr = "citation-style-plan",
         ) -> CallToolResult:
-            """Erstellt einen Schreibplan zum Wechsel des Citavi-Zitationsstils (mit Altwert expected_style_id)."""
+            """Erstellt einen Schreibplan zum Wechsel des Citavi-Zitationsstils (mit Altwert expected_style_id). Der Stil gilt im ganzen Projekt. Der Person den alten und den neuen Namen aus get_citation_style nennen."""
             return await call_prepare_typed(
                 lambda: build_set_citation_style_proposal(expected_style_id, target_style_id),
                 name,
@@ -2558,7 +2748,7 @@ def create_server(
             original_session_token: StrictStr = "",
             name: StrictStr = "undo-plan",
         ) -> CallToolResult:
-            """Erstellt einen Ruecknahmeplan (undo, undo-persons, undo-relations, undo-knowledge, undo-organize, undo-composite) fuer eine angewendete Journal-Request-ID."""
+            """Plant die Rücknahme einer angewendeten Änderung. Den fertigen Aufruf nennt data.undo in der Antwort von make_change und apply_write_plan. Fehlt sie: undo_request_id ist die native_request_id der Änderung, original_session_token deren session. undo_operation hängt von der Operation ab: undo für field_edit und field_edits ohne Publisher. undo-persons für create_person, rename_person, merge_persons und replace_reference_persons. undo-relations für set_person_sex, create_periodical, edit_periodicals, merge_periodicals, set_reference_periodical, set_reference_series, set_parent_reference, change_reference_type, change_reference_type_batch und Felder, die nur Publisher setzen. undo-knowledge für update_knowledge_item. undo-organize für create_categories, assign_categories_batch, assign_groups, assign_groups_batch, assign_keywords, assign_keywords_batch, update_task und set_citation_style. undo-composite für composite_plan, für Publisher zusammen mit anderen Feldern und für mehrere Titel aus import_bibtex oder import_csl_json. Neue Zitate, Aufgaben, Verweise, PDF-Markierungen und einzeln importierte Titel löscht die Person bei Bedarf in Citavi."""
             return await call_prepare_typed(
                 lambda: build_undo_proposal(
                     undo_operation, undo_request_id, original_session_token=original_session_token,
@@ -2572,7 +2762,7 @@ def create_server(
             expected_plan_sha256: StrictStr,
             archive_evidence_path: StrictStr | None = None,
         ) -> CallToolResult:
-            """Schritt 2: Führt einen vorbereiteten Plan aus. expected_plan_sha256 ist genau data.plan_sha256 aus prepare_* (nicht der Hash der Datei). archive_evidence_path weglassen, solange der Archivanker aus rebaseline_write_state höchstens 24 h alt ist. remove-attachment braucht immer einen frischen, exakten Archivbeleg. Erfordert die Schreibfreigabe in Citavi, die für save_project bestehen bleibt. Meldet bridge_status confirmation=each-plan, und immer beim Löschen eines Anhangs, wartet das Brückenfenster bis zu zwei Minuten auf die Person. user-declined: nichts geändert, nicht wiederholen, nachfragen. rejected-before-mutation: nichts geändert, nach Behebung wiederholbar. failed-or-unknown: nie automatisch wiederholen."""
+            """Schritt 2: Führt einen vorbereiteten Plan aus. expected_plan_sha256 ist genau data.plan_sha256 des Plans (nicht der Hash der Datei). archive_evidence_path weglassen, solange der Archivanker aus rebaseline_write_state höchstens 24 h alt ist. remove-attachment braucht immer einen frischen, exakten Archivbeleg. Erfordert die Schreibfreigabe in Citavi, die für save_project bestehen bleibt. data.undo nennt den Aufruf für die Rücknahme. Meldet bridge_status confirmation=each-plan, und immer beim Löschen eines Anhangs, wartet das Brückenfenster bis zu zwei Minuten auf die Person. user-declined: nichts geändert, nicht wiederholen, nachfragen. rejected-before-mutation: nichts geändert, nach Behebung wiederholbar. failed-or-unknown: nie automatisch wiederholen."""
             return await call_write(
                 "apply_write_plan",
                 plan_path=plan_path,
@@ -2586,28 +2776,8 @@ def create_server(
             archive_evidence_path: StrictStr | None = None,
         ) -> CallToolResult:
             """Schritt 3: Speichert das Projekt nach dem angewendeten Plan und aktualisiert den Index. Die Schreibfreigabe von apply_write_plan deckt das ab und wird danach zurückgesetzt, ausser bei «Ganze Sitzung». archive_evidence_path nur angeben, wenn der Archivanker älter als 24 h ist oder sich die Titelmenge geändert hat."""
-            async with server_op_lock:
-                res = await _call_write_unlocked(
-                    "save_project",
-                    plan_sha256=plan_sha256,
-                    archive_evidence_path=archive_evidence_path,
-                )
-                try:
-                    sc = getattr(res, "structured_content", None) or getattr(res, "structuredContent", None)
-                    if (
-                        isinstance(sc, dict)
-                        and sc.get("control", {}).get("outcome") == "success"
-                        and sc.get("data", {}).get("saved") is True
-                    ):
-                        refreshed = await _refresh_index_nonfatal_unlocked()
-                        updated = {
-                            "control": dict(sc.get("control", {})),
-                            "data": {**dict(sc.get("data", {})), "index_refreshed": refreshed},
-                        }
-                        return result(updated)
-                except Exception:
-                    pass
-                return res
+            async with exclusive():
+                return await _save_and_refresh_unlocked(plan_sha256=plan_sha256, archive_evidence_path=archive_evidence_path)
 
         @register("compare_write_state", tool_annotations=local_artifacts)
         async def compare_write_state() -> CallToolResult:

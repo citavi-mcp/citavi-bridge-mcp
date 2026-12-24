@@ -4,7 +4,7 @@ Enforces every Citavi safety boundary:
 - Separate from read-only FileClient; refuses all operations unless write_mode is
   explicitly authorized in ALLOWED_WRITE_MODES.
 - Zero delete operations (strict allowlist matching WritePlans.cs non-delete ops).
-- Mandatory 2-step flow: prepare-write-plan -> operator review -> apply-write-plan
+- Mandatory 2-step flow: prepare-write-plan -> apply-write-plan
   (verifying SHA-256 of the immutable plan + <24h archiveEvidence in Cloud modes)
   -> separate explicit save.
 - Zero automatic retries; failed-or-unknown stays honest; remoteVerified=false in Cloud.
@@ -25,6 +25,7 @@ import xml.etree.ElementTree as ET
 import xml.parsers.expat as expat
 from xml.sax.saxutils import quoteattr
 
+from .changes import linked_changes, previous_values, undo_call
 from .config import BRIDGE_RELEASE, Config
 from .execution import Execution, current_execution, record
 from .hints import hint_for_code
@@ -514,6 +515,9 @@ def _extract_bridge_apply_meta(result: ET.Element, *, plan_sdk_save: bool | None
     if plan_sdk_save is not None:
         meta["sdk_save_during_apply"] = plan_sdk_save
     return meta
+
+
+_CATALOGUE_PLANS = ("set-publishers", "edit-periodicals", "create-periodical", "set-person-sex")
 
 
 def _series_details(result) -> dict:
@@ -1019,8 +1023,8 @@ class PlanWriteTransport:
                      "before": [dict(e.attrib) for e in plan.findall("before/state/entry")],
                      "after": [dict(e.attrib) for e in plan.findall("after/state/entry")]}
                     for path in ("command/relationPlan", "command/step/cataloguePreview/relationPlan")
-                    for plan in plan_root.findall(path) if plan.get("operation") in ("set-publishers", "edit-periodicals", "create-periodical", "set-person-sex")
-                ],
+                    for plan in plan_root.findall(path) if plan.get("operation") in _CATALOGUE_PLANS
+                ] + [row for row in linked_changes(plan_root) if row["operation"] not in _CATALOGUE_PLANS],
                 "type_changes": [
                     {
                         "reference_id": item.get("referenceId"),
@@ -1034,6 +1038,7 @@ class PlanWriteTransport:
                     for path in ("command/relationPlan/typeChange", "command/step/typePreview/typeChange")
                     for item in plan_root.findall(path)
                 ],
+                **({"field_changes": before} if (before := previous_values(plan_root)) else {}),
                 **untrusted_prep,
             },
         }
@@ -1287,6 +1292,9 @@ class PlanWriteTransport:
                 apply_data["verification_warnings"].append(attachment["size_warning"])
         apply_data.update(_series_details(result))
         apply_data.update(_remaining_import_details(result))
+        undo = undo_call(cmd_nodes[0].get("operation"), native_request_id, self.config.session)
+        if undo:
+            apply_data["undo"] = undo
         return {
             "control": self._control(context, **control_extra),
             "data": apply_data,

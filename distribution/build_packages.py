@@ -12,11 +12,11 @@ import tempfile
 import zipfile
 
 HERE = Path(__file__).resolve().parent
-VERSION = "1.2.0"
-KIT_VERSION = "1.2.0"
+VERSION = "1.3.0"
+KIT_VERSION = "1.3.0"
 MODES = ("readonly", "CloudTestWrites", "CloudOriginalWrites", "LocalReadOnly", "LocalWrites")
 BUNDLE = f"citavi-bridge-mcp-{KIT_VERSION}.mcpb"
-PIN = "945090983031cd7217e39ecaf2002eb358ae75ac1f8bcf03e02216b1a0db1638"
+PIN = "e5f60d614e71a0fdab0dba01f5962545b945d11ac7170c266b8ae761477fc1bb"
 
 
 def sha(data):
@@ -113,7 +113,7 @@ def powershell(explicit=None):
     else:
         default = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "PowerShell/7/pwsh.exe"
         exe = Path(shutil.which("pwsh.exe") or default)
-        if exe.parent.name == "WindowsApps":
+        if "WindowsApps" in exe.parts:
             # The Store version is only an alias here. Windows starts it, but it cannot be opened as a file.
             exe = Path(subprocess.run([str(exe), "-NoProfile", "-NonInteractive", "-Command", "(Get-Process -Id $PID).Path"],
                                       capture_output=True, text=True, check=True).stdout.strip())

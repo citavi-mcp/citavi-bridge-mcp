@@ -37,7 +37,7 @@ SOFTWARE.
 public static class CitaviMacro
 {
     public const string ImplementationVersion = "10.1-rc15";
-    public const string BridgeVersion = "1.2.0";
+    public const string BridgeVersion = "1.3.0";
     public const string Root = {{BRIDGE_ROOT_LITERAL}};
     public const string AllowedPath = {{PROJECT_PATH_LITERAL}};
     public const string AllowedName = {{PROJECT_NAME_LITERAL}};
@@ -737,6 +737,8 @@ public static class CitaviMacro
                 result.SetAttribute("writeSelected",writes?"true":"false");
                 result.SetAttribute("safetyMissing",requireSafety&&safety==null?"true":"false");
                 result.SetAttribute("savePending",safety!=null&&safety.SavePending?"true":"false");
+                // The caller may have lost the reply that named the plan. Without its hash nobody could save it.
+                result.SetAttribute("savePendingPlan",safety!=null?safety.PendingPlanHash:"");
                 result.SetAttribute("pdfReadAllowed",pdfAllowed?"true":"false");
                 result.SetAttribute("lastCheckboxResetReason",lastCheckboxResetReason??"");
                 result.SetAttribute("confirmation",approval!=null&&approval.Each?"each-plan":"off");
@@ -1338,6 +1340,8 @@ public static class CitaviMacro
 // A modal host can delay WM_TIMER indefinitely. Post at most one callback to this
 // session's window. All file processing and Citavi SDK calls stay on its UI thread.
 internal sealed class BridgeRequestPump : IDisposable {
+    // Milliseconds between two ticks: look for a request, update the question in the window, watch a program that is starting.
+    internal const int Interval=100;
     readonly Control owner;
     readonly System.Threading.Timer clock;
     int posted;
@@ -1350,7 +1354,7 @@ internal sealed class BridgeRequestPump : IDisposable {
     internal void Start() {
         if(disposed)return;
         enabled=true;
-        clock.Change(300,300);
+        clock.Change(Interval,Interval);
     }
     internal void Stop() {
         enabled=false;
@@ -3890,7 +3894,7 @@ public sealed class CloudWriteSafety {
         BindPlan(checkpoint,CitaviWritePlans.Hash(checkpoint.DocumentElement));Compare(current);if(uploadSaves!="")d.DocumentElement.SetAttribute("sdkUploadSaveCount",uploadSaves);if(!String.IsNullOrEmpty(createdReferenceId))d.DocumentElement.SetAttribute("createdReferenceId",createdReferenceId);if(!String.IsNullOrEmpty(nativeRequestId))d.DocumentElement.SetAttribute("nativeRequestId",nativeRequestId);if(!String.IsNullOrEmpty(nativeJournalFile))d.DocumentElement.SetAttribute("nativeJournalFile",nativeJournalFile);if(!String.IsNullOrEmpty(nativeJournalSha256))d.DocumentElement.SetAttribute("nativeJournalSha256",nativeJournalSha256);if(!String.IsNullOrEmpty(diffVerified))d.DocumentElement.SetAttribute("diffVerified",diffVerified);d.DocumentElement.SetAttribute("state","completed-sdk");S.SetAttribute("activeOutcome","completed-sdk");SaveAttempt(d);
     }
     public void FailAttempt(string id,string hash){var d=ActiveAttempt(hash);if(S.GetAttribute("activePlanId")!=id)throw new InvalidOperationException("Planidentitaet abweichend.");ClearArchiveAnchorAttrs();var cmd=d.DocumentElement["writePlan"]["command"];if(CitaviWritePlans.HasPdfUpload(cmd))BlockUpload("unresolved-pdf-plan");else if(CitaviWritePlans.HasImportRecord(cmd))BlockUpload("unresolved-import-plan");d.DocumentElement.SetAttribute("state","failed-or-unknown");S.SetAttribute("activeOutcome","failed-or-unknown");S.SetAttribute("comparisonRequired","true");SaveAttempt(d);}
-    public XmlDocument PendingSave(string hash){var d=ActiveAttempt(hash);if(S.GetAttribute("activeOutcome")!="completed-sdk"||S.GetAttribute("saveAttempted")!="false"||S.GetAttribute("activePlanId")!=PlanId)throw new InvalidOperationException("Kein ungespeicherter abgeschlossener Plan; save nicht freigegeben.");return d;}
+    public XmlDocument PendingSave(string hash){var d=ActiveAttempt(hash);if(!CanSave)throw new InvalidOperationException("Kein ungespeicherter abgeschlossener Plan; save nicht freigegeben.");return d;}
     public void MarkSaveAttempt(string hash,XmlElement renewedArchiveEvidence=null,string saveBeforeChangeset=""){var d=PendingSave(hash);if(renewedArchiveEvidence!=null){foreach(XmlNode oldNode in d.DocumentElement.SelectNodes("saveArchiveEvidence").Cast<XmlNode>().ToArray())d.DocumentElement.RemoveChild(oldNode);var wrapper=d.CreateElement("saveArchiveEvidence");wrapper.AppendChild(CitaviWritePlans.CopyElement(d,renewedArchiveEvidence));d.DocumentElement.AppendChild(wrapper);}ulong parsedSb;if(!String.IsNullOrEmpty(saveBeforeChangeset)&&UInt64.TryParse(saveBeforeChangeset,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out parsedSb))d.DocumentElement.SetAttribute("saveBeforeChangeset",saveBeforeChangeset);S.SetAttribute("saveAttempted","true");d.DocumentElement.SetAttribute("saveAttempted","true");SaveAttempt(d);}
     public void SaveCompleted(string hash,XmlDocument checkpoint,XmlDocument current){var d=ActiveAttempt(hash);if(S.GetAttribute("saveAttempted")!="true"||S.GetAttribute("activeOutcome")!="completed-sdk")throw new InvalidOperationException("Speicherversuch nicht gebunden.");ulong sbRev=0,saRev=0;bool hasSb=UInt64.TryParse(d.DocumentElement.GetAttribute("saveBeforeChangeset"),System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out sbRev);bool hasSa=current!=null&&current.DocumentElement!=null&&UInt64.TryParse(current.DocumentElement.GetAttribute("Changeset"),System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out saRev);try{if(hasSb&&(!hasSa||saRev<sbRev))throw new InvalidOperationException("PLANABWEICHUNG: Nur Lesen; Abweichungen klaeren. Kein automatisches Uebernehmen.");Compare(current,true,true);}catch{var cmd=(XmlElement)d.SelectSingleNode("/writeAttempt/writePlan/command");if(cmd==null||CitaviWritePlans.HasPdfUpload(cmd)||CitaviWritePlans.HasImportRecord(cmd))BlockUpload("unresolved-import-save-mismatch");throw;}bool syncCommitted=hasSb&&hasSa&&saRev>sbRev;BindPlan(checkpoint,CitaviWritePlans.Hash(checkpoint.DocumentElement));Compare(current);if(syncCommitted){S.SetAttribute("saveCommitObservedPlanId",PlanId);d.DocumentElement.SetAttribute("saveCommitObserved","true");}else{S.RemoveAttribute("saveCommitObservedPlanId");}S.SetAttribute("activeOutcome","saved-sdk");d.DocumentElement.SetAttribute("state","saved-sdk");SaveAttempt(d);}
     public void VerifyRecordedNativeJournal(string nativeRequestId,string actualSha256,bool requireRecorded){
@@ -3914,6 +3918,9 @@ public sealed class CloudWriteSafety {
     // Called under the single-session lock. The authoritative safety plans contain
     // their own checkpoints. Never walk subdirectories or prune a plan or journal.
     public bool SavePending {get{RequireState();return UnsavedPlan;}}
+    bool CanSave {get{return UnsavedPlan&&S.GetAttribute("saveAttempted")=="false"&&S.GetAttribute("activePlanId")==PlanId;}}
+    // The plan a save would accept now. Empty after a failed save, with a lock, and until a required comparison has passed.
+    public string PendingPlanHash {get{return SavePending&&CanSave&&!PermanentSaveBlocked&&!ComparisonRequired?S.GetAttribute("activePlanHash"):"";}}
     // Only for the permission after an order: it must not fail when the state file is damaged.
     internal bool UnsavedPlan {get{return S.GetAttribute("activeOutcome")=="completed-sdk";}}
     public bool CanRetireExports {

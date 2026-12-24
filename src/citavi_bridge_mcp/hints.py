@@ -37,8 +37,8 @@ def launch_steps(connection, mode: str) -> list[str]:
 
 CONTROL_HINTS: dict[str, str] = {
     "pdf-gate-version-mismatch": (
-        "Die aktive Citavi-Brücke passt nicht zum Adapter. Sitzung beenden und die passende Version "
-        "des Add-ons oder Makros laden. Die PDF-Freigabe muss am Citavi-Fenster sichtbar sein."
+        "Die aktive Citavi-Brücke passt nicht zum Adapter. Offene Änderungen speichert die Person zuerst in Citavi. Dann Sitzung "
+        "beenden und die passende Version des Add-ons oder Makros laden. Die PDF-Freigabe muss am Citavi-Fenster sichtbar sein."
     ),
     "pdf-read-disabled": (
         "PDF-Inhalte sind für diese Sitzung gesperrt. Die Freigabe erfolgt ausschliesslich durch die Person "
@@ -94,7 +94,7 @@ EXTENDED_CONTROL_HINTS: dict[str, str] = {
     ),
     "no-snapshot-or-plan-found": (
         "Kein aktueller Snapshot oder Schreibplan in der aktiven Sitzung gefunden. "
-        "Bitte zuerst 'compare_write_state', 'export_snapshot' oder einen 'prepare_*'-Schritt ausfuehren "
+        "Bitte zuerst 'compare_write_state', 'export_snapshot' oder 'prepare_change' ausfuehren "
         "und danach 'verify_archive_evidence' aufrufen."
     ),
     "archive-zip-crc-mismatch": (
@@ -124,6 +124,14 @@ EXTENDED_CONTROL_HINTS: dict[str, str] = {
         "Schreiben freigibt, starte den Neuabgleich: rebaseline_write_state ohne archive_evidence_path, das erstellt auch die Sicherung. "
         "Bei running mit bridge_status Phase und Ergebnis unter data.rebaseline_job prüfen."
     ),
+    "attachment-removal-has-its-own-tool": "Einen Anhang entfernt nur prepare_remove_attachment, weil dabei eine Datei verloren geht.",
+    "unknown-write-operation": "data.valid_operations nennt die Operationen. describe_write_schemas(operation) zeigt den Aufruf.",
+    "change-applied-not-saved": (
+        "Die Änderung steht in Citavi, das Speichern ist nicht bestätigt. make_change nicht wiederholen. Rufe bridge_status auf. "
+        "Nennt es pending_plan_sha256, prüfe data.verification_warnings und data.save_project, sage der Person, was offen ist, "
+        "und speichere mit save_project und diesem Wert. Sonst folge next_step."
+    ),
+    "write-step-error": "Der Schritt brach unerwartet ab. Nichts wiederholen. Rufe bridge_status auf und prüfe, ob ein Plan offen ist.",
     "user-declined": (
         "Die Änderung wurde im Brückenfenster nicht bestätigt. Am Projekt wurde nichts geändert, und die Schreibfreigabe steht wieder auf "
         "Nein. Wiederhole den Auftrag nicht von selbst. Frage die Person, was sie anders möchte oder ob ihr die Zeit gefehlt hat. Will sie "
@@ -131,7 +139,7 @@ EXTENDED_CONTROL_HINTS: dict[str, str] = {
     ),
     "person-name-not-unique": (
         "Zielname existiert in Citavi bereits fuer eine andere Person (outcome='rejected-before-mutation', nichts "
-        "veraendert). Statt Umbenennung bitte 'prepare_merge_persons' (optional mit delete_empty_source=true) verwenden."
+        "veraendert). Statt Umbenennung bitte make_change mit merge_persons (optional delete_empty_source=true) verwenden."
     ),
     "clean-rollback-preserved-baseline": (
         "Der Schreibplan wurde vollstaendig und verifiziert zurueckgenommen. "
@@ -140,7 +148,7 @@ EXTENDED_CONTROL_HINTS: dict[str, str] = {
     ),
     "import-duplicates-detected": (
         "Moegliche Dubletten im lokalen Index gefunden (outcome='rejected-before-mutation', kein Plan erzeugt). "
-        "Fuer echte Dubletten nutze prepare_import_record mit allow_new_despite und allow_new_reason; "
+        "Fuer echte Dubletten nutze import_record mit allow_new_despite und allow_new_reason; "
         "fuer falsche Index-Treffer kann allow_duplicates=true verwendet werden."
     ),
     "archive-file-not-readable": (
@@ -150,7 +158,8 @@ EXTENDED_CONTROL_HINTS: dict[str, str] = {
     "bridge-rejected-before-mutation": (
         "Die Brücke hat den Auftrag abgewiesen, bevor etwas geändert wurde. Die Schreibfreigabe bleibt bestehen. Der Grund steht, falls "
         "vorhanden, unter data.bridge_error. Häufig fehlt die Schreibfreigabe im Brückenfenster, ein Neuabgleich (rebaseline_write_state) "
-        "oder eine aktuelle Sicherung (create_archive, dann verify_archive_evidence). Behebe den Grund und rufe danach erneut auf."
+        "oder eine aktuelle Sicherung (create_archive, verify_archive_evidence, dann denselben Plan mit archive_evidence_path anwenden). "
+        "Behebe den Grund und rufe danach erneut auf."
     ),
     "plan-hash-mismatch": (
         "Der SHA-256-Hash der Schreibplan-Datei stimmt nicht mit expected_plan_sha256 ueberein. "

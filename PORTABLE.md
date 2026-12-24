@@ -1,14 +1,14 @@
-# Citavi Bridge v1.2.0 für Claude Code und Claude Desktop
+# Citavi Bridge v1.3.0 für Claude Code und Claude Desktop
 
 > **Inoffizielle Erweiterung** · Citavi Bridge ist ein unabhängiges Projekt ohne Partnerschaft, offizielle Unterstützung oder Empfehlung durch Lumivero, den Hersteller von Citavi.
 
-Das MCP-Kit enthält die Brücke `bruecke-10.1-v1.2.0` und verwendet das Planformat `10.1-rc15`.
+Das MCP-Kit enthält die Brücke `bruecke-10.1-v1.3.0` und verwendet das Planformat `10.1-rc15`.
 
 Die [PDF-Freigabe](docs/ZUGRIFF.md) ist zu Beginn jeder Sitzung ausgeschaltet.
 [Agenteninstallation](AGENTS.md) · [Werkzeugkatalog](docs/WERKZEUGE.md) · [Sicherung](docs/WIEDERAUFBAU.md)
 
 Mit modularen Toolsets (`CITAVI_MCP_TOOLSETS`), lokalem Offline-SQLite-FTS5-/Semantik-Index,
-PDF-Text-/Suchzugriff und optional doppelt gesichertem 2-Schritt-Schreibtransport auf Windows mit Citavi 7
+PDF-Text-/Suchzugriff und optional geprüftem Schreiben mit Plan, Sicherung und Freigabe auf Windows mit Citavi 7
 und uv-verwaltetem Python 3.12. Keine Projektdateien oder Cloud-Anmeldedaten werden im Paket mitgeliefert.
 
 [Schnellstart mit Projektauswahl](docs/KI-EINRICHTUNG.md)
@@ -31,7 +31,7 @@ Wähle **Extras → Citavi Bridge verbinden…**. Folge der [Anleitung](docs/KI-
 
 ## Einrichtung und Update für Makro und Agent
 
-Das Paket `citavi-bridge-mcp-1.2.0.mcpb` aktualisiert die Erweiterung und das mitgelieferte Makro.
+Das Paket `citavi-bridge-mcp-1.3.0.mcpb` aktualisiert die Erweiterung und das mitgelieferte Makro.
 Für eine geführte Einrichtung per KI-Assistent siehe `docs/KI-EINRICHTUNG.md`.
 Nach einem Update das alte Brückenfenster schließen, im bisherigen
 Verbindungsordner `setup_update` ausführen und die aktualisierte
@@ -79,17 +79,17 @@ Abgleich ausgewählte Daten nach der Synchronisierung in Citavi Web prüfen.
 - **Standard (ungesetzt):** Nur `core` (5 lesende Basis-Werkzeuge: `bridge_status`, `list_references`, `get_field`, `export_snapshot`, `plan_word_chapters`).
 - **Vollstaendig lesend:** `CITAVI_MCP_TOOLSETS=all-readonly` (oder `all`) aktiviert ausschliesslich `core,search,knowledge,analysis,pdf,semantic` – niemals `write` (weitergereicht durch `desktop/launch.cjs`).
 - **Offline-Index (Schema-Version 5):** `sync_index` baut `<Verbindungsordner>\Index\citavi-index.sqlite3` atomar aus einem frischen Projekt-Snapshot (inkl. `KnowledgeItemCategories`-Positionszusatz `Kategorie-ID:Position` und einheitlicher Unicode-/FTS5-Normalisierung). Anschliessend funktionieren `index_status`, `search_references`, `get_reference_detail`, `export_bibtex`, `export_csl_json`, `search_knowledge_items`, `list_categories_tree(source="index")`, `list_uncategorized`, `audit_citation_readiness`, `find_duplicates(source="index")`, `check_citability` und `semantic_search` auch bei geschlossenem Citavi-Makro. Bei fehlendem Index oder älterem Schema synchronisieren `check_project` und `list_references_full` automatisch. Für andere Offline-Abfragen zuerst `sync_index` aufrufen.
-- **Doppelt gesicherter Schreibmodus (optional):** Schreibwerkzeuge (`prepare_write_plan`, typisierte Helfer wie `prepare_field_edit`, `prepare_merge_persons`, `prepare_remove_attachment`, `prepare_create_knowledge_item`, `prepare_add_pdf_highlight`, `prepare_assign_keywords`, `prepare_add_task`, `prepare_undo` sowie `apply_write_plan`, `save_project`, `rebaseline_write_state`) werden nur registriert, wenn **sowohl** das explizite Token `write` in `CITAVI_MCP_TOOLSETS` (z. B. `all-readonly,write`) **als auch** ein freigegebener Cloud-Schreibmodus (`CloudTestWrites` oder `CloudOriginalWrites` mit `read_only=false`) in `machine.json` konfiguriert ist. Änderungen erfordern SHA-256-Planbindung, `<24h`-Archivbeleg, manuelle Checkbox und separates `save_project`. **Hinweis PDF-Upload:** Plaene mit PDF-Upload kennzeichnet `prepare_write_plan` vorab mit `sdk_save_during_apply=true` und Warnhinweis, da die Bruecke bereits waehrend `apply_write_plan` interne SDK-Saves ausfuehrt; `apply_write_plan` weist `sdk_upload_save_count`, `upload_outcome`, `requires_final_save`, Verifikationsumfang (`diff_verified`, `highlight_diff_verified`, `verification_scope`) und `native_request_id` (fuer `prepare_undo`) getrennt aus (`remoteVerified=false`). (`LocalTest` ist fuer geplante MCP-Schreibvorgaenge deaktiviert.)
+- **Doppelt gesicherter Schreibmodus (optional):** Schreibwerkzeuge (`make_change`, `prepare_change`, `prepare_remove_attachment`, `run_pdf_import_batch`, `apply_write_plan`, `save_project`, `rebaseline_write_state` und die übrigen der Gruppe `write`) werden nur registriert, wenn **sowohl** das explizite Token `write` in `CITAVI_MCP_TOOLSETS` (z. B. `all-readonly,write`) **als auch** ein freigegebener Schreibmodus (`CloudTestWrites`, `CloudOriginalWrites` oder für eine Projektkopie das experimentelle `LocalWrites`, jeweils mit `read_only=false`) in `machine.json` konfiguriert ist. Änderungen erfordern SHA-256-Planbindung, `<24h`-Archivbeleg, manuelle Checkbox und `save_project`. `make_change` führt Planen, Anwenden und Speichern in einem Aufruf aus. **Hinweis PDF-Upload:** Plaene mit PDF-Upload tragen `sdk_save_during_apply=true`, da die Bruecke bereits waehrend `apply_write_plan` interne SDK-Saves ausfuehrt; `apply_write_plan` weist `sdk_upload_save_count`, `upload_outcome`, `requires_final_save`, Verifikationsumfang (`diff_verified`, `highlight_diff_verified`, `verification_scope`) und `native_request_id` (fuer die Operation `undo`) getrennt aus (`remoteVerified=false`). (`LocalTest` ist fuer geplante MCP-Schreibvorgaenge deaktiviert.)
 
 ## Betrieb in Claude Desktop und Claude Code
 
 1. **Claude Desktop (`.mcpb` mit geführtem Setup – ohne Dateien zu kopieren):**
    Die per `tools/build.py` erzeugte `.mcpb`-Datei in Claude Desktop installieren und einen kurzen
    privaten Ordner wählen (z. B. `C:\CitaviPrivat`, darf komplett leer sein). Optional `toolsets`
-   (leer = 5 Basis-Lesetools, `all-readonly` = alle 30 Lesetools, `all-readonly,write` = inkl. 2-Schritt-Schreiben)
+   (leer = 7 Werkzeuge, `all-readonly` = alle 40 zum Lesen, `all-readonly,write` = 51 mit Schreiben)
    und optional `uv_path` setzen (`desktop/launch.cjs` findet `uv.exe` sonst automatisch im `PATH`).
    Auf einem leeren Ordner startet der Server automatisch im **geführten Einrichtungsmodus** (`setup_status`,
-   `setup_initialize`, `setup_update`, `bridge_status`): Claude übernimmt die Projektauswahl mit `use_selection=true` oder fragt nach Name und lokaler .ctv6-Datei bzw. Cloud-ID und Modus, legt `machine.json`, `Citavi-Verbinden.cs` und `Python-Umgebung` direkt
+   `setup_initialize`, `setup_update`, `setup_rebind`, `bridge_status`): Claude übernimmt die Projektauswahl mit `use_selection=true` oder fragt nach Name und lokaler .ctv6-Datei bzw. Cloud-ID und Modus, legt `machine.json`, `Citavi-Verbinden.cs` und `Python-Umgebung` direkt
    im gewählten Ordner an und zeigt den fertigen Pfad zu `Citavi-Verbinden.cs`. Nach einmaligem
    Aus-/Einschalten der Erweiterung stehen alle konfigurierten Citavi-Werkzeuge bereit.
 2. **Server startet immer:** Claude Desktop und `Start-Claude-Code.cmd` koennen gestartet werden, bevor

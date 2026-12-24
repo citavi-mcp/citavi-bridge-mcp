@@ -188,16 +188,34 @@ class SessionCleanupTests(unittest.TestCase):
     def test_write_guidance_save_pending_without_archive_anchor(self) -> None:
         from citavi_bridge_mcp.tools import write_guidance
 
-        g_missing = write_guidance({"outcome": "success", "save_pending": True, "archive_anchor_valid": False}, read_only=False)
+        plan = {"pending_plan_sha256": "a" * 64}
+        g_missing = write_guidance({"outcome": "success", "save_pending": True, "archive_anchor_valid": False, **plan}, read_only=False)
         self.assertFalse(g_missing["write_ready"])
         self.assertIn("create_archive", g_missing["next_step"])
         self.assertIn("verify_archive_evidence", g_missing["next_step"])
         self.assertIn("archive_evidence_path", g_missing["next_step"])
 
-        g_valid = write_guidance({"outcome": "success", "save_pending": True, "archive_anchor_valid": True}, read_only=False)
+        g_valid = write_guidance({"outcome": "success", "save_pending": True, "archive_anchor_valid": True, **plan}, read_only=False)
         self.assertFalse(g_valid["write_ready"])
         self.assertIn("save_project", g_valid["next_step"])
         self.assertNotIn("create_archive", g_valid["next_step"])
+
+        # After a failed save the bridge names no plan. Another save_project or archive would only be refused.
+        g_failed = write_guidance({"outcome": "success", "save_pending": True, "archive_anchor_valid": False}, read_only=False)
+        self.assertFalse(g_failed["write_ready"])
+        self.assertIn("nicht mehr an", g_failed["next_step"])
+        self.assertNotIn("create_archive", g_failed["next_step"])
+
+        # With different releases no archive can be made, and an older bridge does not tell a failed save from an open plan.
+        # Only the person can save then, whatever else is known.
+        for known in ({}, {"archive_anchor_valid": False}, {"archive_anchor_valid": True}, plan):
+            g_mixed = write_guidance({"outcome": "success", "save_pending": True, "bridge_release": "1.2.0", "adapter_release": "1.3.0", **known},
+                                     read_only=False)
+            self.assertFalse(g_mixed["write_ready"])
+            for part in ("1.2.0", "1.3.0", "selbst zu speichern", "Add-on", "compare_write_state"):
+                self.assertIn(part, g_mixed["next_step"])
+            for part in ("gescheitert", "save_project", "create_archive"):
+                self.assertNotIn(part, g_mixed["next_step"])
 
         # After restart, comparison_required MUST take priority over save_pending/archive_anchor_valid=False.
         g_restart = write_guidance(
