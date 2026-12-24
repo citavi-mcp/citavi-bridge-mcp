@@ -1,8 +1,8 @@
-# Citavi Bridge 1.0.0 – Startpakete für Citavi 7.5
+# Citavi Bridge 1.1.0 – Startpakete für Citavi 7.5
 
 > **Inoffizielle Erweiterung** · Citavi Bridge ist ein unabhängiges Projekt ohne Partnerschaft, offizielle Unterstützung oder Empfehlung durch Lumivero, den Hersteller von Citavi.
 
-Das [Add-on](AddOn.md) und das [Makro](Makro.md) enthalten dasselbe [Desktop-Kit v1.0.0](https://github.com/citavi-mcp/citavi-bridge-mcp/releases/tag/v1.0.0). Der Tag `v1.0.0` enthält die Quellen für alle drei Pakete. Der Offline-Index nutzt [Schema 5](../src/citavi_bridge_mcp/index.py).
+Das [Add-on](AddOn.md) und das [Makro](Makro.md) enthalten dasselbe [Desktop-Kit v1.1.0](https://github.com/citavi-mcp/citavi-bridge-mcp/releases/tag/v1.1.0). Der Tag `v1.1.0` enthält die Quellen für alle drei Pakete. Der Offline-Index nutzt [Schema 5](../src/citavi_bridge_mcp/index.py).
 
 Bei einem Update zuerst die laufende Brückensitzung schliessen und die neue MCPB-Erweiterung installieren. Mit `setup_status` prüfen, ob `setup_update` erforderlich ist. Dann die passende neue DLL oder Makrodatei verwenden. Jede Sitzung prüft einen eigenen Statusauftrag. Erst nach einer gültigen Antwort zeigt das Fenster **Verbunden** und die Titelleiste **Verbunden**.
 
@@ -18,7 +18,7 @@ Prüfe mit `setup_status` den konfigurierten Wert `write_mode`. Öffne im ZIP au
 | Ordner | Modus |
 |---|---|
 | `LocalReadOnly` | Lokale Datei nur lesen |
-| `LocalWrites` | Änderungen an der eingerichteten lokalen Datei |
+| `LocalWrites` | Änderungen an der eingerichteten lokalen Datei. **Experimentell**, nur mit einer Kopie |
 | `readonly` | Nur lesen |
 | `CloudTestWrites` | Schreiben im Testmodus |
 | `CloudOriginalWrites` | Schreiben im Originalmodus |
@@ -41,8 +41,8 @@ Bei der ersten Bestätigung wird ein SHA-256-Prüfwert für die lokale Python-Um
 Windows, Citavi 7.5, Windows PowerShell 5.1, PowerShell 7.2+ mit Roslyn und Python 3.12 mit den Kit-Abhängigkeiten werden für den vollständigen Build benötigt. Für den bytegleichen Abgleich dieselben Compiler und SDK-Referenzen verwenden. Getestet mit Citavi 7.5.0.3, PowerShell 7.7.0 und Roslyn 5.9.0.0.
 
 ```powershell
-$bundle = 'D:\Release\citavi-bridge-mcp-1.0.0.mcpb'
-$out = 'D:\Release\Pakete-1.0.0'
+$bundle = 'D:\Release\citavi-bridge-mcp-1.1.0.mcpb'
+$out = 'D:\Release\Pakete-1.1.0'
 python -B distribution/build_packages.py $bundle $out
 python -B distribution/verify_packages.py $bundle $out
 python -B tools/pruefe_privatdaten.py --root distribution
@@ -59,7 +59,7 @@ Die Negativtests prüfen leere, verkürzte, überlange und inhaltlich fehlerhaft
 Im sauberen MCP-Checkout mit dem passenden C#-Checkout und den fünf Downloads ausführen.
 
 ```powershell
-python -B distribution/verify_release.py ..\citavi-file-bridge ..\Release-v1.0.0
+python -B distribution/verify_release.py ..\citavi-file-bridge ..\Release-v1.1.0
 ```
 
 Die Prüfung bindet beide Tags an die lokalen Commits und kontrolliert acht Modul-Hashes, den eingebetteten C#-Code, alle Kit- und Provider-Dateien, die Lizenzen, ZIP-Pfade, CRC und Download-Prüfsummen. Sie ergänzt den SDK-Test der Startpakete.

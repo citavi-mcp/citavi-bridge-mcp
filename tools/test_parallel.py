@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, as_completed
 import io
 import multiprocessing
@@ -16,11 +17,13 @@ import unittest
 from pruefe_privatdaten import SKIP, scan
 
 ROOT = Path(__file__).resolve().parents[1]
-# Start the real environment upgrades and subprocess tests early. This is
-# scheduling only: discovery, not this list, determines which tests run.
+# Start the real environment upgrades and subprocess tests early and spread
+# their tests over the workers. This is scheduling only: discovery, not this
+# list, determines which tests run.
 LONG_RUNNING = (
-    "test_rc7_review_regressions", "test_portable_stdio", "test_rc4_review_regressions",
-    "test_rc8_review_regressions", "test_review_regressions", "test_server", "test_build",
+    "test_rc8_review_regressions", "test_rc7_review_regressions", "test_portable_stdio", "test_portable",
+    "test_rc18_rebind_and_compare", "test_client", "test_rc4_review_regressions", "test_rc3_review_regressions",
+    "test_review_regressions", "test_server", "test_build",
 )
 
 
@@ -59,8 +62,17 @@ def prepare_worker(base):
     groups = discover(work)
 
 
-def run_module(name, expected, verbose):
-    tests = groups[name]
+def units(modules):
+    """One unit per test of a long module, one per module otherwise. Every test is in exactly one unit."""
+    for name in sorted(modules, key=lambda name: (
+        LONG_RUNNING.index(name) if name in LONG_RUNNING else len(LONG_RUNNING), -len(modules[name]),
+    )):
+        ids = [case.id() for case in modules[name]]
+        yield from ((name, [test]) for test in ids) if name in LONG_RUNNING else ((name, ids),)
+
+
+def run_unit(name, expected, verbose):
+    tests = [case for case in groups[name] if case.id() in set(expected)]
     if [case.id() for case in tests] != expected:
         raise RuntimeError(f"Discovery changed for {name}")
     stream = io.StringIO()
@@ -74,7 +86,7 @@ def run_module(name, expected, verbose):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("-j", "--jobs", type=int, default=min(4, os.cpu_count() or 1))
+    parser.add_argument("-j", "--jobs", type=int, default=min(8, os.cpu_count() or 1))
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
     if not 1 <= args.jobs <= 12:
@@ -91,12 +103,10 @@ def main():
         from tools.build import verify_bridge_binding
         verify_bridge_binding(ROOT, bridge_repo=sibling)
 
-    order = sorted(modules, key=lambda name: (
-        LONG_RUNNING.index(name) if name in LONG_RUNNING else len(LONG_RUNNING),
-        -len(modules[name]),
-    ))
-    total = skipped = 0
-    ok = True
+    order = list(units(modules))
+    open_units = Counter(name for name, _ in order)
+    seconds, count, skips = Counter(), Counter(), Counter()
+    failed = set()
     with tempfile.TemporaryDirectory(prefix="cb") as directory:
         base = Path(directory).resolve()
         if base.is_relative_to(ROOT):
@@ -104,20 +114,26 @@ def main():
         with ProcessPoolExecutor(min(args.jobs, len(order)), mp_context=multiprocessing.get_context("spawn"),
                                  initializer=prepare_worker, initargs=(base,)) as pool:
             pending = {
-                pool.submit(run_module, name, [case.id() for case in modules[name]], args.verbose): name
-                for name in order
+                pool.submit(run_unit, name, tests, args.verbose): name
+                for name, tests in order
             }
             for future in as_completed(pending):
-                seconds, count, skips, passed, output = future.result()
-                total += count
-                skipped += skips
-                ok &= passed
-                print(f"{'OK' if passed else 'FAIL'} {pending[future]}  {count} tests, "
-                      f"{skips} skipped, {seconds:.2f}s", flush=True)
+                name = pending[future]
+                taken, ran, left_out, passed, output = future.result()
+                seconds[name] += taken
+                count[name] += ran
+                skips[name] += left_out
+                open_units[name] -= 1
+                if not passed:
+                    failed.add(name)
                 if output:
                     print(output, flush=True)
-    ok &= total == sum(map(len, modules.values()))
-    print(f"{'OK' if ok else 'FAILED'}: {total} tests, {skipped} skipped in {time.perf_counter() - start:.2f}s")
+                if not open_units[name]:
+                    print(f"{'FAIL' if name in failed else 'OK'} {name}  {count[name]} tests, "
+                          f"{skips[name]} skipped, {seconds[name]:.2f}s", flush=True)
+    total = count.total()
+    ok = not failed and total == sum(map(len, modules.values()))
+    print(f"{'OK' if ok else 'FAILED'}: {total} tests, {skips.total()} skipped in {time.perf_counter() - start:.2f}s")
     return 0 if ok else 1
 
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+from bisect import bisect_left, bisect_right
 import hashlib
 import json
 from pathlib import Path
@@ -185,6 +186,17 @@ class Tools:
         extra_control.update(write_guidance(extra_control, self.adapter_read_only,
                                             result.get("safetyMissing") != "false"))
         data: dict = {"project_name": result.get("name"), "project_type": result.get("type"), "total": total}
+        version = result.get("citaviVersion", "")
+        if re.fullmatch(r"[0-9]{1,5}(\.[0-9]{1,5}){1,3}", version):
+            data["citavi_version"] = version
+        if result.get("citaviVersionTested") in {"true", "false"}:
+            tested = result.get("citaviVersionTested") == "true"
+            extra_control["citavi_version_tested"] = tested
+            if not tested and result.get("untestedVersionConfirmed") != "true":
+                extra_control.setdefault("hint", (
+                    "Das Schreiben ist mit dieser Citavi-Version nicht geprueft und bleibt gesperrt, bis die Person es "
+                    "im Brueckenfenster bei der Schreibfreigabe bestaetigt. Lesen ist moeglich."
+                ))
         if self.config.project_type == "DesktopCloud" and self.config.project_path.startswith("cloud:"):
             data["cloud_id"] = self.config.project_path[6:]
         return {"control": self._control(context, **extra_control), "data": data}
@@ -225,6 +237,12 @@ class Tools:
             raise BridgeError("snapshot-export-failed", "failed-or-unknown", **context) from exc
         return {"control": self._control(context, local_artifact_created=True), "data": artifact}
 
+    def _require_word_project(self, props) -> None:
+        """docProps/custom.xml must name this project exactly once."""
+        bindings = ["".join(n.itertext()) for n in props if n.get("name") == "CitaviDocumentProperty_8"]
+        if len(bindings) != 1 or not self.config.same_snapshot_project(bindings[0]):
+            raise BridgeError("word-project-binding-mismatch")
+
     def plan_word_chapters(self, word_path: str, profile_path: str, snapshot_path: str | None = None):
         from .vendor.plan_word_chapters import plan_chapters_bytes
 
@@ -248,9 +266,7 @@ class Tools:
                 props = parts["docProps/custom.xml"]
                 if "word/document.xml" not in parts or "word/styles.xml" not in parts:
                     raise BridgeError("invalid-word-archive")
-                bindings = ["".join(n.itertext()) for n in props if n.get("name") == "CitaviDocumentProperty_8"]
-                if len(bindings) != 1 or not self.config.same_snapshot_project(bindings[0]):
-                    raise BridgeError("word-project-binding-mismatch")
+                self._require_word_project(props)
         except BridgeError:
             raise
         except Exception as exc:
@@ -603,6 +619,56 @@ class Tools:
         return ""
 
     @staticmethod
+    def _reading_order(lines: list[dict]) -> list[dict]:
+        """Sort lines top to bottom. Text columns are read one after the other, not row by row.
+
+        A gutter counts only if at least two rows have long lines on both sides and most long lines keep clear of it.
+        Lines across the gutter, such as titles, divide the page into bands. Further columns are found by recursion.
+        """
+        def middle(ln: dict) -> float:
+            return (ln["y1"] + ln["y2"]) / 2.0
+
+        ordered = sorted(lines, key=lambda ln: (-round(middle(ln), 1), ln["x1"]))
+        long_lines = [ln for ln in ordered if len(Tools._line_text(ln).strip()) >= 12]
+        starts, ends = sorted(ln["x1"] for ln in long_lines), sorted(ln["x2"] for ln in long_lines)
+        best, gutter = 1, 0.0
+        for end in dict.fromkeys(ends):
+            on_left, on_right = bisect_right(ends, end), len(starts) - bisect_left(starts, end)
+            if min(on_left, on_right) > best and 2 * (on_left + on_right) >= len(long_lines):
+                best, gutter = min(on_left, on_right), (end + starts[len(starts) - on_right]) / 2.0
+        if best < 2:
+            return ordered
+        left, right, across = [], [], []
+        for ln in ordered:
+            (left if ln["x2"] <= gutter else right if ln["x1"] >= gutter else across).append(ln)
+        long_right = [ln for ln in right if len(Tools._line_text(ln).strip()) >= 12]
+        rows = sum(
+            any(min(a["y2"], b["y2"]) > max(a["y1"], b["y1"]) for b in long_right)
+            for a in left if len(Tools._line_text(a).strip()) >= 12
+        )
+        if rows < 2:
+            return ordered
+        columns = left + right
+        dividers = []
+        for ln in across:
+            # A line that shares its row with a column line, such as a number in the gutter, belongs to a column.
+            if any(2 * abs(middle(ln) - middle(c)) < min(ln["y2"] - ln["y1"], c["y2"] - c["y1"]) for c in columns):
+                (left if ln["x1"] + ln["x2"] < 2 * gutter else right).append(ln)
+            else:
+                dividers.append(ln)
+        dividers.sort(key=middle, reverse=True)
+        result: list[dict] = []
+        top = float("inf")
+        for divider in [*dividers, None]:
+            bottom = middle(divider) if divider else float("-inf")
+            for column in (left, right):
+                result += Tools._reading_order([ln for ln in column if bottom < middle(ln) <= top])
+            if divider:
+                result.append(divider)
+            top = bottom
+        return result
+
+    @staticmethod
     def _attach_margin_numbers(lines: list[dict], *, page_rotation: int = 0) -> tuple[list[dict], str]:
         """Attach standalone margin-column numbers (e.g. Randnummern '946', '12a') to nearest same-side body lines by y-overlap.
 
@@ -653,8 +719,7 @@ class Tools:
                 body_lines[best_idx]["margin_number"] = f"{existing_rn}, {tok_txt}" if existing_rn else tok_txt
             else:
                 unmatched_tokens.append(dict(tok))
-        combined = body_lines + unmatched_tokens
-        combined.sort(key=lambda ln: (-round((ln["y1"] + ln["y2"]) / 2.0, 1), ln["x1"]))
+        combined = Tools._reading_order(body_lines + unmatched_tokens)
         rendered = []
         for bl in combined:
             rn = bl.get("margin_number")
@@ -699,7 +764,10 @@ class Tools:
                         "y2": float(ln_node.get("y2", "0") or "0"),
                         **ln_scalar,
                     })
-                parsed_lines.sort(key=lambda ln: (-round((ln["y1"] + ln["y2"]) / 2.0, 1), ln["x1"]))
+                if page_rot == 0:
+                    parsed_lines = self._reading_order(parsed_lines)
+                else:
+                    parsed_lines.sort(key=lambda ln: (-round((ln["y1"] + ln["y2"]) / 2.0, 1), ln["x1"]))
                 if merge_margin_numbers:
                     merged_lines, rendered_text = self._attach_margin_numbers(parsed_lines, page_rotation=page_rot)
                     entry["lines"] = merged_lines
@@ -790,13 +858,41 @@ class Tools:
         }
 
     def plan_chapter_category_diff(self, word_path: str, *, max_level: int = 3):
+        from .vendor.plan_word_chapters import plain_text
         from .word_placeholders import compute_chapter_category_diff, extract_word_placeholders_bytes
 
         word_bytes = self._input(word_path, ".docx", 128 * 1024 * 1024)
+        try:
+            with zipfile.ZipFile(io.BytesIO(word_bytes)) as archive:
+                entries = [e for e in archive.infolist() if e.filename == "docProps/custom.xml"]
+                if len(entries) > 1 or any(e.file_size > 64 * 1024 * 1024 for e in entries):
+                    raise BridgeError("word-archive-limits")
+                properties = xml(archive.read(entries[0]), 64 * 1024 * 1024) if entries else ()
+        except BridgeError:
+            raise
+        except Exception as exc:
+            raise BridgeError("invalid-word-archive") from exc
+        self._require_word_project(properties)
         extracted = extract_word_placeholders_bytes(word_bytes, max_level=max_level)
+
+        # Without the index every title would look unassigned. Its age is reported like in bridge_status.
+        if self.index is None:
+            raise BridgeError("index-not-built")
+        with self.index._connect() as conn:
+            meta = self.index._read_meta(conn)  # Enforce project binding (fail closed!)
+            rows = conn.execute("SELECT id, relations_json FROM references_tbl").fetchall()
+        index_age = {k: v for k, v in self.index.freshness_control(meta).items() if k.startswith("index_")}
+        known_ids = {r["id"] for r in rows}
+        current_ref_cats: dict[str, list[str]] = {}
+        for r in rows:
+            rels = json.loads(r["relations_json"]) if r["relations_json"] else {}
+            cids = rels.get("category_ids") or []
+            if cids:
+                current_ref_cats[r["id"]] = [str(c) for c in cids]
 
         cat_res = self.list_categories_tree_live()
         existing_by_path: dict[tuple[str, ...], str] = {}
+        spelling: dict[tuple[str, ...], tuple[str, ...]] = {}
 
         def _walk_tree(nodes: list[dict], prefix: tuple[str, ...]) -> None:
             for node in nodes:
@@ -805,30 +901,30 @@ class Tools:
                 if name and cid:
                     path = (*prefix, name)
                     existing_by_path[path] = cid
+                    plain = tuple(map(plain_text, path))
+                    if plain not in spelling or path == plain:
+                        spelling[plain] = path
                     _walk_tree(node.get("children") or [], path)
 
         _walk_tree(cat_res.get("data", {}).get("categories") or [], ())
 
-        current_ref_cats: dict[str, list[str]] = {}
-        if self.index is not None and self.index.exists():
-            with self.index._connect() as conn:
-                self.index._read_meta(conn)  # Enforce project binding (fail closed!)
-                rows = conn.execute(
-                    "SELECT id, relations_json FROM references_tbl"
-                ).fetchall()
-                for r in rows:
-                    rels = json.loads(r["relations_json"]) if r["relations_json"] else {}
-                    cids = rels.get("category_ids") or []
-                    if cids:
-                        current_ref_cats[r["id"]] = [str(c) for c in cids]
+        def _as_in_citavi(path: list[str]) -> list[str]:
+            """Take over the spelling of existing categories, or a new chapter would get a second parent."""
+            known = next((n for n in range(len(path), 0, -1) if tuple(path[:n]) in spelling), 0)
+            return [*spelling.get(tuple(path[:known]), ()), *path[known:]]
 
-        diff = compute_chapter_category_diff(extracted, existing_by_path, current_ref_cats)
+        extracted["outline_paths"] = [_as_in_citavi(path) for path in extracted["outline_paths"]]
+        for placeholder in extracted["placeholders"]:
+            placeholder["chapter_path"] = _as_in_citavi(placeholder["chapter_path"])
+
+        diff = compute_chapter_category_diff(extracted, existing_by_path, current_ref_cats, known_ids)
         return {
-            "control": self._control(local_artifact_created=False),
+            "control": self._control(local_artifact_created=False, **index_age),
             "data": {
                 "max_level": max_level,
                 "outline_paths": extracted["outline_paths"],
                 "placeholder_count": extracted["placeholder_count"],
+                "uncovered_citations": extracted["uncovered_citations"],
                 **diff,
             },
         }

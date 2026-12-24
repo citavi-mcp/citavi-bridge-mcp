@@ -37,6 +37,19 @@ class PrivacyTests(unittest.TestCase):
             (self.root/'source.txt').write_text(value, encoding='utf-8')
             self.assertEqual(privacy.scan(self.root)['details'][0]['reason'], 'user-home-path')
 
+    def test_email_addresses_are_detected_without_echo(self):
+        address = 'first.last'+'@'+'mail.synthetic-domain.org'
+        (self.root/'source.txt').write_text('ok\n"email": "'+address+'"\n', encoding='utf-8')
+        result = privacy.scan(self.root)
+        self.assertEqual(result['details'], [{'path': 'source.txt', 'reason': 'email-address', 'line': 2}])
+        self.assertNotIn(address, json.dumps(result))
+
+    def test_addresses_without_a_person_are_allowed(self):
+        lines = ['test@example.invalid', 'a@example.com', '1+name@users.noreply.github.com', 'package@2.1.2',
+                 'https://user@account.blob.core.windows.net/x', 'git@v1', '@scope/package']
+        (self.root/'source.txt').write_text('\n'.join(lines), encoding='utf-8')
+        self.assertEqual(privacy.scan(self.root)['findings'], 0)
+
     def test_forbidden_files(self):
         for name in ('example.ctv6', 'example.docx', 'example.pdf', 'machine.json',
                      'activation.json', 'binding.json', 'test.snapshot.xml'):

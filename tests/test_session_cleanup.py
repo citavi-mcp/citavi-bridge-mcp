@@ -43,8 +43,8 @@ class SessionCleanupTests(unittest.TestCase):
                 odir.mkdir(parents=True)
                 (sdir / "binding.json").write_text("{}", encoding="utf-8")
                 (sdir / "READY.json").write_text("{}", encoding="utf-8")
-                (odir / "export.zip").write_bytes(b"PK\x05\x06" + b"\x00" * 18)
-                for p in (sdir / "binding.json", sdir / "READY.json", odir / "export.zip"):
+                (odir / "snapshot.xml").write_text("<CitaviExchangeData/>", encoding="utf-8")
+                for p in (sdir / "binding.json", sdir / "READY.json", odir / "snapshot.xml"):
                     _set_old_mtime(p, file_dt)
                 lfile = conn / "Launches" / f"{token}.xml"
                 lfile.write_text("<launch/>", encoding="utf-8")
@@ -56,7 +56,7 @@ class SessionCleanupTests(unittest.TestCase):
                     mpath.write_text(
                         f"<bridge version='6' state='{state}' session='{token}' "
                         f"projectKey='{project_key}' projectPath='{project_path}' "
-                        f"closedUtc='{closed_dt.isoformat().replace('+00:00', 'Z')}'/>",
+                        f"closedUtc='{closed_dt.isoformat().replace('+00:00', 'Z')}' exportsRetirable='true'/>",
                         encoding="utf-8",
                     )
                     _set_old_mtime(mpath, file_dt)
@@ -87,17 +87,18 @@ class SessionCleanupTests(unittest.TestCase):
                 max_age_hours=48.0,
                 now_utc=now,
             )
-            self.assertGreaterEqual(removed, 10)
+            self.assertEqual(removed, 6)
             self.assertFalse((conn / "Sessions" / t_eligible).exists())
             self.assertFalse((conn / "Launches" / f"{t_eligible}.xml").exists())
-            self.assertFalse((conn / "Sessions" / t_orphan_old).exists())
-            self.assertFalse((conn / "Launches" / f"{t_orphan_old}.xml").exists())
 
             # Protected sessions must remain untouched.
             self.assertTrue((conn / "Sessions" / current_token).exists())
             self.assertTrue((conn / "Sessions" / t_fresh).exists())
             self.assertTrue((conn / "Sessions" / t_open).exists())
             self.assertTrue((conn / "Sessions" / t_foreign).exists())
+            # A missing manifest cannot prove that the exports are expendable (R4).
+            self.assertTrue((conn / "Sessions" / t_orphan_old / "Outputs" / "snapshot.xml").exists())
+            self.assertTrue((conn / "Launches" / f"{t_orphan_old}.xml").exists())
             self.assertTrue((conn / "Sessions" / t_orphan_fresh).exists())
             self.assertTrue(non_guid.exists())
 

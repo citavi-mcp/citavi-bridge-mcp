@@ -9,8 +9,10 @@ and never mutates a Citavi project directly.
 from __future__ import annotations
 
 import re
+import unicodedata
 import uuid
 import xml.etree.ElementTree as ET
+from datetime import date
 
 from .safety import BridgeError
 
@@ -85,7 +87,8 @@ def _require_uuid_list(values: object, *, max_items: int = 50, code: str = "inva
 
 
 def _serialize_proposal(root: ET.Element) -> str:
-    return ET.tostring(root, encoding="unicode")
+    # A raw CR in element text would be read back as LF, and the bridge compares old values exactly.
+    return ET.tostring(root, encoding="unicode").replace("\r", "&#xD;")
 
 
 def build_apply_batch_proposal(reference_id: str, field: str, value: str) -> str:
@@ -177,6 +180,8 @@ def build_create_knowledge_item_proposal(
     else:
         if reference_id is not None and reference_id != "":
             raise BridgeError("thought-cannot-have-reference-id")
+        if pr.strip():
+            raise BridgeError("thought-cannot-have-page-range")
     if pr.strip():
         attrs["pageRange"] = pr.strip()
     if cids:
@@ -333,6 +338,14 @@ def build_add_task_proposal(
         raise BridgeError("invalid-task-state")
     notes_txt = _require_safe_text(notes, max_len=20_000, allow_empty=True, code="invalid-task-notes")
     due_txt = _require_safe_text(due_date, max_len=64, allow_empty=True, code="invalid-due-date").strip()
+    if due_txt:
+        # Other notations are ambiguous: 03.04.2026 would become the 4th of March.
+        try:
+            valid = date.fromisoformat(due_txt).isoformat() == due_txt
+        except ValueError:
+            valid = False
+        if not valid:
+            raise BridgeError("invalid-due-date")
     assigned_txt = _require_safe_text(assigned_to, max_len=200, allow_empty=True, code="invalid-assigned-to").strip()
 
     attrs: dict[str, str] = {"name": task_name, "importance": importance, "state": state}
@@ -1256,6 +1269,7 @@ _BIBTEX_TYPE_MAP = {
     "phdthesis": "Thesis",
     "thesis": "Thesis",
     "mastersthesis": "Thesis",
+    "unpublished": "UnpublishedWork",
     "techreport": "Book",
     "legislation": "Book",
 }
@@ -1273,42 +1287,247 @@ _CSL_TYPE_MAP = {
     "legislation": "Book",
     "legal_case": "Book",
     "entry-encyclopedia": "Contribution",
+    "manuscript": "UnpublishedWork",
 }
 
 
-def _clean_bibtex_value(raw: str) -> str:
-    s = raw.strip()
-    if (s.startswith("{") and s.endswith("}")) or (s.startswith('"') and s.endswith('"')):
-        s = s[1:-1]
-    s = re.sub(r"\{([^{}]*)\}", r"\1", s)
-    s = re.sub(r"\s+", " ", s).strip()
-    return s
+_LATEX_ACCENTS = {
+    '"': "\u0308", "'": "\u0301", "`": "\u0300", "^": "\u0302", "~": "\u0303", "=": "\u0304", ".": "\u0307",
+    "u": "\u0306", "v": "\u030c", "H": "\u030b", "c": "\u0327", "k": "\u0328", "r": "\u030a", "d": "\u0323", "b": "\u0331",
+}
+_LATEX_SYMBOLS = {
+    "ss": "ß", "ae": "æ", "AE": "Æ", "oe": "œ", "OE": "Œ", "aa": "å", "AA": "Å", "o": "ø", "O": "Ø", "l": "ł", "L": "Ł",
+    "dh": "ð", "DH": "Ð", "th": "þ", "TH": "Þ", "i": "ı", "j": "ȷ", "S": "§", "P": "¶", "ldots": "…", "dots": "…",
+    "textbackslash": "\\", "textasciitilde": "~", "textasciicircum": "^", "textendash": "–", "textemdash": "—",
+    "textquoteleft": "‘", "textquoteright": "’", "textquotedblleft": "“", "textquotedblright": "”",
+    "guillemotleft": "«", "guillemotright": "»", "flqq": "«", "frqq": "»", "glqq": "„", "grqq": "“", "euro": "€",
+    "textbraceleft": "{", "textbraceright": "}",
+}
+_LATEX_FORMATTING = frozenset({
+    "emph", "textit", "textbf", "textsc", "textrm", "textsf", "texttt", "textsl", "textup", "textnormal", "mbox",
+    "it", "bf", "em", "sc", "rm", "sf", "tt", "sl",
+})
+_LATEX_WORD_RE = re.compile(r"[A-Za-z]+")
+_QUOTE_BEFORE_FIELD_RE = re.compile(r'"\s*,\s*[A-Za-z0-9_-]+\s*=')
 
 
-def _parse_bibtex_persons(raw: str) -> list[dict[str, str]]:
-    people: list[dict[str, str]] = []
-    for part in re.split(r"\s+and\s+", raw.strip(), flags=re.IGNORECASE):
-        token = _clean_bibtex_value(part)
-        if not token:
+def _brace_group_end(text: str, start: int) -> int:
+    """Index after the group opening at start, or len(text) if it never closes."""
+    depth = 0
+    pos = start
+    while pos < len(text):
+        if text[pos] == "\\":
+            pos += 1
+        elif text[pos] == "{":
+            depth += 1
+        elif text[pos] == "}":
+            depth -= 1
+            if depth == 0:
+                return pos + 1
+        pos += 1
+    return len(text)
+
+
+def _closing(text: str, start: int, mark: str) -> int:
+    """Index of the "}", ")" or quote that ends the value beginning at start, or len(text).
+
+    A backslash protects the next character, unless the value then never ends (Windows path "C:\\dir\\").
+    A protected quote right before the next field also ends the value, or that field would be swallowed.
+    """
+    opening, closing = ("(", ")") if mark == ")" else ("{", "}")
+    for escapes in (True, False):
+        depth, pos = 0, start
+        while pos < len(text):
+            char = text[pos]
+            if escapes and char == "\\":
+                pos += 1
+                if mark == '"' and depth == 0 and _QUOTE_BEFORE_FIELD_RE.match(text, pos):
+                    return pos
+            elif depth == 0 and char == mark:
+                return pos
+            elif char == opening:
+                depth += 1
+            elif char == closing:
+                depth = max(depth - 1, 0)
+            pos += 1
+    return len(text)
+
+
+def _latex_text(source: str, unknown: set[str]) -> str:
+    """Decode the LaTeX used in bibliographies. Unknown commands stay visible and are collected."""
+    out: list[str] = []
+    i, n = 0, len(source)
+    while i < n:
+        char = source[i]
+        if char == "\\" and i + 1 < n:
+            word = _LATEX_WORD_RE.match(source, i + 1)
+            name = word.group() if word else source[i + 1]
+            i = word.end() if word else i + 2
+            if name in _LATEX_ACCENTS:
+                while i < n and source[i].isspace():
+                    i += 1
+                start = i
+                if i < n and source[i] == "{":
+                    i = _brace_group_end(source, i)
+                elif i < n and source[i] == "\\":
+                    inner = _LATEX_WORD_RE.match(source, i + 1)
+                    i = inner.end() if inner else min(i + 2, n)
+                else:
+                    i = min(i + 1, n)
+                base = _latex_text(source[start:i], unknown)
+                if base:
+                    letter = {"ı": "i", "ȷ": "j"}.get(base[0], base[0])
+                    out.append(unicodedata.normalize("NFC", letter + _LATEX_ACCENTS[name]) + base[1:])
+                elif not word:
+                    out.append(name)
+            elif name in _LATEX_SYMBOLS:
+                out.append(_LATEX_SYMBOLS[name])
+                i = re.compile(r"\s*(?:\{\})?").match(source, i).end()
+            elif name in _LATEX_FORMATTING:
+                i = re.compile(r"\s*").match(source, i).end()
+            elif word or name not in "&%$#_{}-/!,;: \\\r\n\t":
+                unknown.add("\\" + name)
+                out.append("\\" + name)
+            elif name in "&%$#_{}":
+                out.append(name)
+            elif name not in "-/!":
+                out.append(" ")
             continue
-        if "," in token:
-            last, first = [x.strip() for x in token.split(",", 1)]
+        if source.startswith("---", i):
+            out.append("—")
+            i += 3
+            continue
+        if source.startswith("--", i):
+            out.append("–")
+            i += 2
+            continue
+        if char not in "{}":
+            out.append(" " if char == "~" else char)
+        i += 1
+    return re.sub(r"\s+", " ", "".join(out)).strip()
+
+
+def _top_level_matches(pattern: str, text: str) -> list[re.Match]:
+    """Matches outside all braces. BibTeX splits names only there."""
+    groups: list[tuple[int, int]] = []
+    pos = 0
+    while pos < len(text):
+        if text[pos] == "\\":
+            pos += 2
+        elif text[pos] == "{":
+            end = _brace_group_end(text, pos)
+            groups.append((pos, end))
+            pos = end
         else:
-            bits = token.rsplit(" ", 1)
-            if len(bits) == 2:
-                first, last = bits[0].strip(), bits[1].strip()
-            else:
-                first, last = "", bits[0].strip()
+            pos += 1
+    return [m for m in re.finditer(pattern, text, flags=re.IGNORECASE)
+            if not any(start < m.start() < end for start, end in groups)]
+
+
+def _parse_bibtex_persons(raw: str, unknown: set[str]) -> tuple[list[dict[str, str]], bool]:
+    """Return the persons and whether the list ended with "and others"."""
+    people: list[dict[str, str]] = []
+    shortened = False
+    text = raw.strip()
+    starts = _top_level_matches(r"\s+and\s+", text)
+    bounds = zip([0] + [m.end() for m in starts], [m.start() for m in starts] + [len(text)])
+    for begin, end in bounds:
+        part = text[begin:end].strip()
+        if part.casefold() == "others":
+            shortened = True
+            continue
+        commas, spaces = _top_level_matches(",", part), _top_level_matches(r"\s+", part)
+        if part.startswith("{") and _brace_group_end(part, 0) == len(part):
+            first, last = "", part  # a fully braced name is one corporate name
+        elif commas:
+            last, first = part[:commas[0].start()], part[commas[0].end():]
+        elif spaces:
+            first, last = part[:spaces[-1].start()], part[spaces[-1].end():]
+        else:
+            first, last = "", part
+        last, first = _latex_text(last, unknown), _latex_text(first, unknown)
         if last:
             people.append({"last": last, "first": first})
-    return people
+    return people, shortened
+
+
+def _parse_bibtex_fields(text: str, macros: dict[str, str], undefined: set[str]) -> tuple[dict[str, str], str]:
+    """Read "name = value" pairs with @string macros and "#". Values stay raw; the unread rest is returned."""
+    raw_fields: dict[str, str] = {}
+    pos, end = 0, len(text)
+    while pos < end:
+        head = re.compile(r"\s*,?\s*([A-Za-z0-9_-]+)\s*=\s*").match(text, pos)
+        if not head or head.end() >= end:
+            break
+        pos = head.end()
+        pieces: list[str] = []
+        while pos < end:
+            if text[pos] in '{"':
+                start = pos + 1
+                pos = _closing(text, start, "}" if text[pos] == "{" else '"')
+                pieces.append(text[start:pos])
+                pos = min(pos + 1, end)
+            else:
+                start = pos
+                while pos < end and text[pos] not in ",#\r\n":
+                    pos += 1
+                word = text[start:pos].strip()
+                if word.casefold() not in macros and re.fullmatch(r"[A-Za-z][\w:.-]*", word):
+                    undefined.add(word)
+                pieces.append(macros.get(word.casefold(), word))
+            joined = re.compile(r"\s*#\s*").match(text, pos)
+            if not joined:
+                break
+            pos = joined.end()
+        raw_fields[head.group(1).lower()] = "".join(pieces)
+    return raw_fields, text[pos:].strip(" \t\r\n,")
+
+
+_BIBTEX_FIELD_MAP = (
+    ("title", "Title"),
+    ("subtitle", "Subtitle"),
+    ("titlesupplement", "TitleSupplement"),
+    ("title_supplement", "TitleSupplement"),
+    ("year", "Year"),
+    ("date", "Date"),
+    ("edition", "Edition"),
+    ("pages", "PageRange"),
+    ("address", "PlaceOfPublication"),
+    ("location", "PlaceOfPublication"),
+    ("isbn", "Isbn"),
+    ("doi", "Doi"),
+    ("volume", "Volume"),
+    ("number", "Number"),
+    ("issue", "Number"),
+    ("note", "Notes"),
+    ("url", "OnlineAddress"),
+    ("urldate", "AccessDate"),
+    ("language", "LanguageCode"),
+)
+_BIBTEX_VERBATIM = frozenset({"doi", "url", "urldate"})
+_BIBTEX_MONTHS = frozenset({"jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"})
+
+
+def _dropped_warning(label: str, dropped: dict[str, str], parent_field: str, reference_type: str) -> list[str]:
+    """Name every source field that has no place in the plan. The parent title is quoted, because it is needed next."""
+    if not dropped:
+        return []
+    text = f"{label}: nicht übernommen: {', '.join(sorted(dropped))}."
+    if reference_type == "Contribution" and dropped.get(parent_field):
+        text += (f" Das Elternwerk «{dropped[parent_field][:300]}» muss im Projekt bestehen und über"
+                 " prepare_import_record mit parent_reference_id zugeordnet werden.")
+    return [text]
 
 
 def parse_bibtex_entries(bibtex_text: str) -> list[dict]:
-    """Parse 1..25 BibTeX entries into normalized import-record dicts."""
+    """Parse 1..25 BibTeX entries into normalized import-record dicts.
+
+    An entry with losses carries "warnings". Callers remove that key before building the proposal.
+    """
     if type(bibtex_text) is not str or not bibtex_text.strip():
         raise BridgeError("invalid-bibtex")
     entries: list[dict] = []
+    macros: dict[str, str] = {}
     i = 0
     n = len(bibtex_text)
     while i < n:
@@ -1320,99 +1539,59 @@ def parse_bibtex_entries(bibtex_text: str) -> list[dict]:
             i = at + 1
             continue
         etype = m.group(1).lower()
-        open_ch = bibtex_text[at + m.end() - 1]
-        close_ch = "}" if open_ch == "{" else ")"
-        pos = at + m.end()
-        depth = 1
-        while pos < n and depth > 0:
-            ch = bibtex_text[pos]
-            if ch == open_ch:
-                depth += 1
-            elif ch == close_ch:
-                depth -= 1
-            pos += 1
-        body = bibtex_text[at + m.end() : pos - 1]
-        i = pos
-        if etype in ("comment", "preamble", "string"):
+        start = at + m.end()
+        pos = _closing(bibtex_text, start, "}" if bibtex_text[start - 1] == "{" else ")")
+        body = bibtex_text[start:pos]
+        i = pos + 1
+        if etype == "string":
+            macros.update((k.casefold(), v) for k, v in _parse_bibtex_fields(body, macros, set())[0].items())
+            continue
+        if etype in ("comment", "preamble"):
             continue
         comma = body.find(",")
         if comma < 0:
             continue
-        field_str = body[comma + 1 :]
-        raw_fields: dict[str, str] = {}
-        fpos = 0
-        fn = len(field_str)
-        while fpos < fn:
-            fm = re.match(r"\s*,?\s*([A-Za-z0-9_-]+)\s*=\s*", field_str[fpos:])
-            if not fm:
-                break
-            fname = fm.group(1).lower()
-            fpos += fm.end()
-            if fpos >= fn:
-                break
-            if field_str[fpos] == "{":
-                fdepth = 1
-                start = fpos
-                fpos += 1
-                while fpos < fn and fdepth > 0:
-                    if field_str[fpos] == "{":
-                        fdepth += 1
-                    elif field_str[fpos] == "}":
-                        fdepth -= 1
-                    fpos += 1
-                raw_fields[fname] = _clean_bibtex_value(field_str[start:fpos])
-            elif field_str[fpos] == '"':
-                start = fpos
-                fpos += 1
-                while fpos < fn and not (field_str[fpos] == '"' and field_str[fpos - 1] != "\\"):
-                    fpos += 1
-                fpos = min(fpos + 1, fn)
-                raw_fields[fname] = _clean_bibtex_value(field_str[start:fpos])
-            else:
-                start = fpos
-                while fpos < fn and field_str[fpos] not in ",\r\n":
-                    fpos += 1
-                raw_fields[fname] = _clean_bibtex_value(field_str[start:fpos])
+        label = f"Eintrag «{body[:comma].strip()[:80]}»"
+        undefined: set[str] = set()
+        unknown: set[str] = set()
+        warnings: list[str] = []
+        raw_fields, rest = _parse_bibtex_fields(body[comma + 1 :], macros, undefined)
+        raw_fields = {k: v for k, v in raw_fields.items() if v.strip()}
 
         ref_type = _BIBTEX_TYPE_MAP.get(etype, "Book")
+        if etype not in _BIBTEX_TYPE_MAP:
+            warnings.append(f"{label}: Der Typ @{etype[:40]} ist nicht zugeordnet und wird als Buch übernommen.")
         fields: dict[str, str] = {}
-        for bk, ck in (
-            ("title", "Title"),
-            ("subtitle", "Subtitle"),
-            ("titlesupplement", "TitleSupplement"),
-            ("title_supplement", "TitleSupplement"),
-            ("year", "Year"),
-            ("date", "Date"),
-            ("edition", "Edition"),
-            ("pages", "PageRange"),
-            ("address", "PlaceOfPublication"),
-            ("location", "PlaceOfPublication"),
-            ("isbn", "Isbn"),
-            ("doi", "Doi"),
-            ("volume", "Volume"),
-            ("number", "Number"),
-            ("issue", "Number"),
-            ("note", "Notes"),
-            ("url", "OnlineAddress"),
-            ("urldate", "AccessDate"),
-            ("language", "LanguageCode"),
-        ):
-            val = raw_fields.get(bk, "").strip()
-            if val and ck not in fields:
-                fields[ck] = val
+        for bk, ck in _BIBTEX_FIELD_MAP:
+            raw = raw_fields.get(bk, "")
+            if bk in _BIBTEX_VERBATIM:
+                val = re.sub(r"\\([%&#_$~{}])", r"\1", re.sub(r"(?<!\\)[{}]", "", raw)).strip()
+            else:
+                val = _latex_text(re.sub(r"-{2,}", "-", raw) if bk == "pages" else raw, unknown)
+            if val and fields.setdefault(ck, val) == val:
+                raw_fields.pop(bk)
         if not fields.get("Title"):
             raise BridgeError("bibtex-entry-missing-title")
         rec: dict = {"reference_type": ref_type, "fields": fields, "metadata_only": True}
-        if raw_fields.get("author"):
-            rec["authors"] = _parse_bibtex_persons(raw_fields["author"])
-        if raw_fields.get("editor"):
-            rec["editors"] = _parse_bibtex_persons(raw_fields["editor"])
-        if raw_fields.get("publisher"):
-            rec["publisher"] = raw_fields["publisher"]
-        if raw_fields.get("journal") or raw_fields.get("journaltitle"):
-            rec["periodical"] = raw_fields.get("journal") or raw_fields["journaltitle"]
-        if raw_fields.get("series"):
-            rec["series"] = raw_fields["series"]
+        for role, target in (("author", "authors"), ("editor", "editors")):
+            if role in raw_fields:
+                rec[target], shortened = _parse_bibtex_persons(raw_fields.pop(role), unknown)
+                if shortened:
+                    warnings.append(f"{label}: Die Liste im Feld {role} ist mit «others» gekürzt. Weitere Personen fehlen.")
+        for source, target in (("publisher", "publisher"), ("journal", "periodical"), ("journaltitle", "periodical"),
+                               ("series", "series")):
+            if source in raw_fields and target not in rec:
+                rec[target] = _latex_text(raw_fields.pop(source), unknown)
+        warnings += _dropped_warning(label, {k: _latex_text(v, set()) for k, v in raw_fields.items()}, "booktitle", ref_type)
+        undefined -= _BIBTEX_MONTHS
+        if undefined:
+            warnings.append(f"{label}: nicht definierte Kürzel: {', '.join(sorted(undefined))[:300]}.")
+        if unknown:
+            warnings.append(f"{label}: unbekannte LaTeX-Befehle bleiben stehen: {', '.join(sorted(unknown))[:300]}.")
+        if rest:
+            warnings.append(f"{label}: Der Rest ab «{rest[:80]}» ist nicht lesbar.")
+        if warnings:
+            rec["warnings"] = warnings
         entries.append(rec)
 
     if not (1 <= len(entries) <= 25):
@@ -1421,7 +1600,10 @@ def parse_bibtex_entries(bibtex_text: str) -> list[dict]:
 
 
 def parse_csl_json_entries(csl_data: str | list[dict]) -> list[dict]:
-    """Parse 1..25 CSL-JSON entries (JSON string or list of dicts) into normalized import-record dicts."""
+    """Parse 1..25 CSL-JSON entries (JSON string or list of dicts) into normalized import-record dicts.
+
+    An entry with losses carries "warnings". Callers remove that key before building the proposal.
+    """
     import json as _json
 
     if isinstance(csl_data, str):
@@ -1481,25 +1663,41 @@ def parse_csl_json_entries(csl_data: str | list[dict]) -> list[dict]:
                 fields["AccessDate"] = f"{dp[0][0]}-{int(dp[0][1]):02d}-{int(dp[0][2]):02d}"
 
         rec: dict = {"reference_type": ref_type, "fields": fields, "metadata_only": True}
+        used = {"id", "type", "title", "subtitle", "edition", "page", "publisher-place", "ISBN", "DOI", "volume", "issue",
+                "note", "URL", "language", "issued", "accessed", "author", "editor", "publisher", "collection-title",
+                "citation-key"}
+        dropped: dict[str, str] = {}
         for csl_role, dst_role in (("author", "authors"), ("editor", "editors")):
             plist = item.get(csl_role)
             if isinstance(plist, list) and plist:
                 converted: list[dict[str, str]] = []
                 for p in plist:
                     if not isinstance(p, dict):
+                        dropped[csl_role + " (unlesbare Person)"] = ""
                         continue
+                    dropped.update({f"{csl_role}.{k}": "" for k, v in p.items() if v and k not in ("family", "given", "literal")})
                     last = str(p.get("family") or p.get("literal") or "").strip()
                     first = str(p.get("given") or "").strip()
                     if last:
                         converted.append({"last": last, "first": first})
+                    else:
+                        dropped[csl_role + " (Person ohne Namen)"] = ""
                 if converted:
                     rec[dst_role] = converted
         if item.get("publisher"):
             rec["publisher"] = str(item["publisher"]).strip()
         if item.get("container-title") and ref_type in ("JournalArticle", "NewspaperArticle"):
             rec["periodical"] = str(item["container-title"]).strip()
+            used.add("container-title")
         if item.get("collection-title"):
             rec["series"] = str(item["collection-title"]).strip()
+        dropped.update({str(k)[:80]: str(v) for k, v in item.items() if v not in (None, "", [], {}) and k not in used})
+        label = f"Eintrag «{str(item.get('citation-key') or item.get('id') or title)[:80]}»"
+        warnings = _dropped_warning(label, dropped, "container-title", ref_type)
+        if csl_type not in _CSL_TYPE_MAP:
+            warnings.append(f"{label}: Der Typ {csl_type[:40]} ist nicht zugeordnet und wird als Buch übernommen.")
+        if warnings:
+            rec["warnings"] = warnings
         entries.append(rec)
     return entries
 

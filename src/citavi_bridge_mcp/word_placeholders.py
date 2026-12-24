@@ -14,7 +14,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from .safety import BridgeError, xml
-from .vendor.plan_word_chapters import W, own_nodes, paragraphs, payload_entries
+from .vendor.plan_word_chapters import W, own_nodes, paragraphs, payload_entries, visible_paragraphs_deep, visible_text
 
 _HEADING_STYLE_RE = re.compile(r"^(?:Heading|berschrift|Überschrift)\s*([1-9])$", re.IGNORECASE)
 
@@ -41,16 +41,29 @@ def _extract_page_range(raw) -> str:
 
 
 def _paragraph_visible_text(p: ET.Element, max_chars: int = 300) -> str:
-    text = "".join(n.text or "" for n in own_nodes(p) if n.tag == W + "t")
-    text = re.sub(r"\s+", " ", text).strip()
+    text = visible_text(p)
     if len(text) > max_chars:
         return text[: max_chars - 3] + "..."
     return text
 
 
+def _has_citation(nodes) -> bool:
+    """Word may split a field code over several runs, so the parts are joined first."""
+    return "CitaviPlaceholder" in "".join(
+        (n.text or "") + n.get(W + "instr", "") for n in nodes if n.tag in (W + "instrText", W + "fldSimple"))
+
+
+def _is_body_text(source: ET.Element) -> bool:
+    """Value 9 is Word's explicit "body text", 6 to 8 lie below the six chapter levels. The style does not matter then."""
+    level = source.find(W + "pPr/" + W + "outlineLvl")
+    return level is not None and level.get(W + "val") in ("6", "7", "8", "9")
+
+
 def _detect_heading_level(p: ET.Element, styles_by_id: dict[str, ET.Element]) -> int | None:
     ppr = p.find(W + "pPr")
     if ppr is not None:
+        if _is_body_text(p):
+            return None
         ol = ppr.find(W + "outlineLvl")
         if ol is not None:
             val = ol.get(W + "val", "")
@@ -61,6 +74,8 @@ def _detect_heading_level(p: ET.Element, styles_by_id: dict[str, ET.Element]) ->
         st = ppr.find(W + "pStyle")
         if st is not None:
             sid = (st.get(W + "val") or "").strip()
+            if sid in styles_by_id and _is_body_text(styles_by_id[sid]):
+                return None
             m = _HEADING_STYLE_RE.match(sid)
             if m:
                 lvl = int(m.group(1))
@@ -71,7 +86,7 @@ def _detect_heading_level(p: ET.Element, styles_by_id: dict[str, ET.Element]) ->
             while cur_id and cur_id not in seen:
                 seen.add(cur_id)
                 st_el = styles_by_id.get(cur_id)
-                if st_el is None:
+                if st_el is None or _is_body_text(st_el):
                     break
                 name_el = st_el.find(W + "name")
                 if name_el is not None:
@@ -155,6 +170,7 @@ def extract_word_placeholders_bytes(
             ):
                 raise BridgeError("word-archive-limits")
             parts: dict[str, ET.Element] = {}
+            uncovered_citations: list[dict] = []
             for entry in entries:
                 if entry.filename in (
                     "word/document.xml",
@@ -164,6 +180,9 @@ def extract_word_placeholders_bytes(
                     "word/endnotes.xml",
                 ):
                     parts[entry.filename] = xml(archive.read(entry), 64 * 1024 * 1024)
+                elif (entry.filename.startswith("word/") and entry.filename.endswith(".xml")
+                        and _has_citation(xml(archive.read(entry), 64 * 1024 * 1024).iter())):
+                    uncovered_citations.append({"location": entry.filename, "note_id": "", "chapter_path": []})
     except BridgeError:
         raise
     except Exception as exc:
@@ -194,6 +213,9 @@ def extract_word_placeholders_bytes(
 
     def _record_entries(p: ET.Element, location: str, note_id: str, chapter_path: list[str]) -> None:
         vis = _paragraph_visible_text(p)
+        # Paragraphs nested in p are text boxes. Their citations are not evaluated, but must not go unnoticed.
+        if any(_has_citation(own_nodes(box)) for box in visible_paragraphs_deep(p) if box is not p):
+            uncovered_citations.append({"location": "textbox", "note_id": note_id, "chapter_path": list(chapter_path)})
         try:
             items = list(payload_entries(p))
         except Exception as exc:
@@ -206,6 +228,13 @@ def extract_word_placeholders_bytes(
                 raise BridgeError("malformed-citavi-placeholder")
             raw_title = cached.get("Title") if isinstance(cached, dict) else None
             if raw_title is not None and not isinstance(raw_title, str):
+                raise BridgeError("malformed-citavi-placeholder")
+            # The cached title can carry the current ID when ReferenceId is outdated.
+            static_ids = cached.get("StaticIds") if isinstance(cached, dict) else None
+            if static_ids is not None and not isinstance(static_ids, list):
+                raise BridgeError("malformed-citavi-placeholder")
+            other_ids = [cached.get("Id"), *(static_ids or [])] if isinstance(cached, dict) else []
+            if any(other is not None and not isinstance(other, str) for other in other_ids):
                 raise BridgeError("malformed-citavi-placeholder")
             raw_prefix = item.get("Prefix")
             if raw_prefix is not None and not isinstance(raw_prefix, str):
@@ -224,6 +253,7 @@ def extract_word_placeholders_bytes(
                 "footnote_number": numbers.get(note_id) if location == "footnote" else None,
                 "chapter_path": list(chapter_path),
                 "reference_id": (raw_ref_id or "").strip(),
+                "other_reference_ids": sorted({o.strip() for o in other_ids if o} - {(raw_ref_id or "").strip(), ""}),
                 "title": (raw_title or "").strip(),
                 "prefix": prefix,
                 "page_range": page_range,
@@ -289,6 +319,7 @@ def extract_word_placeholders_bytes(
         "outline_paths": outline_paths,
         "placeholder_count": len(placeholders),
         "ignored_notes": ignored_notes,
+        "uncovered_citations": uncovered_citations,
         "placeholders": placeholders,
     }
 
@@ -297,8 +328,12 @@ def compute_chapter_category_diff(
     extracted: dict,
     existing_categories_by_path: dict[tuple[str, ...], str],
     current_ref_category_ids: dict[str, list[str]],
+    known_reference_ids: set[str] | None = None,
 ) -> dict:
-    """Compute categories to create and per-reference category add/remove diff."""
+    """Compute categories to create and per-reference category add/remove diff.
+
+    With known_reference_ids every citation must lead to exactly one title of the project. Others are only named.
+    """
     outline_paths: list[list[str]] = extracted.get("outline_paths", [])
     placeholders: list[dict] = extracted.get("placeholders", [])
 
@@ -313,9 +348,19 @@ def compute_chapter_category_diff(
                 needed_paths.append(list(path))
 
     desired_paths_by_ref: dict[str, set[tuple[str, ...]]] = {}
+    unresolved_references: list[dict] = []
     for ph in placeholders:
         rid = ph.get("reference_id", "")
         cpath = ph.get("chapter_path") or []
+        if known_reference_ids is not None:
+            found = {rid, *ph.get("other_reference_ids", ())} & known_reference_ids
+            if len(found) != 1:
+                row = {"reference_id": rid, "title": ph.get("title", ""),
+                       "chapter_path": list(cpath), "candidates": sorted(found)}
+                if row not in unresolved_references:
+                    unresolved_references.append(row)
+                continue
+            rid = found.pop()
         if not rid or not cpath:
             continue
         t = tuple(cpath)
@@ -330,6 +375,10 @@ def compute_chapter_category_diff(
         for t in seen_needed
         if t in existing_categories_by_path
     }
+
+    # A removal needs proof that the title is no longer cited in the chapter. One overlooked citation defeats it.
+    removals_withheld = bool(unresolved_references or extracted.get("uncovered_citations")
+                             or extracted.get("ignored_notes", {}).get("ambiguous"))
 
     assignments_diff: list[dict] = []
     all_ref_ids = sorted(set(desired_paths_by_ref.keys()) | set(current_ref_category_ids.keys()))
@@ -346,7 +395,7 @@ def compute_chapter_category_diff(
             list(t) for t in sorted(desired_paths) if t not in existing_categories_by_path
         ]
         to_add = sorted(desired_existing_ids - current_set)
-        to_remove = sorted((current_set & managed_cat_ids) - desired_existing_ids)
+        to_remove = [] if removals_withheld else sorted((current_set & managed_cat_ids) - desired_existing_ids)
         if to_add or to_remove or desired_missing_paths:
             # Keep unmanaged categories intact; update only managed outline categories
             target_ids = [cid for cid in current_ids if cid not in to_remove]
@@ -367,4 +416,6 @@ def compute_chapter_category_diff(
         "categories_to_create": categories_to_create,
         "assignments_diff_count": len(assignments_diff),
         "assignments_diff": assignments_diff,
+        "removals_withheld": removals_withheld,
+        "unresolved_references": unresolved_references,
     }

@@ -1,8 +1,8 @@
-# Citavi Bridge v1.0.0 für Claude Code und Claude Desktop
+# Citavi Bridge v1.1.0 für Claude Code und Claude Desktop
 
 > **Inoffizielle Erweiterung** · Citavi Bridge ist ein unabhängiges Projekt ohne Partnerschaft, offizielle Unterstützung oder Empfehlung durch Lumivero, den Hersteller von Citavi.
 
-Das MCP-Kit enthält die Brücke `bruecke-10.1-v1.0.0` und verwendet das Planformat `10.1-rc15`.
+Das MCP-Kit enthält die Brücke `bruecke-10.1-v1.1.0` und verwendet das Planformat `10.1-rc15`.
 
 Die [PDF-Freigabe](docs/ZUGRIFF.md) ist zu Beginn jeder Sitzung ausgeschaltet.
 [Agenteninstallation](AGENTS.md) · [Werkzeugkatalog](docs/WERKZEUGE.md) · [Sicherung](docs/WIEDERAUFBAU.md)
@@ -18,7 +18,7 @@ und uv-verwaltetem Python 3.12. Keine Projektdateien oder Cloud-Anmeldedaten wer
 | Vorhaben | Ordner im ZIP | Wirkung |
 | --- | --- | --- |
 | Lokale Literatur prüfen | `LocalReadOnly` | Nur Lesen in der geöffneten lokalen Datei. |
-| Lokal bearbeiten | `LocalWrites` | Bearbeitet die ausgewählte lokale Datei. Übe zuerst an einer separaten Kopie. |
+| Lokal bearbeiten | `LocalWrites` | **Experimentell.** Bearbeitet die ausgewählte lokale Datei. Verwende dafür nur eine Kopie, weil der Praxistest mit einer echten `.ctv6` noch aussteht. |
 | Cloud-Literatur prüfen | `readonly` | Nur Lesen im geöffneten Cloud-Projekt. |
 | In der Cloud üben | `CloudTestWrites` | Ein separates Projekt muss schon bestehen, etwa `CitaviBridgeTest-Mietrecht`. Der Anfang `CitaviBridgeTest-` ist Pflicht. Änderungen werden wirklich synchronisiert. |
 | Cloud-Original bearbeiten | `CloudOriginalWrites` | Änderungen betreffen dein echtes Cloud-Projekt. Erst nach dem Test einsetzen. |
@@ -31,7 +31,7 @@ Wähle **Extras → Citavi Bridge verbinden…**. Folge der [Anleitung](docs/KI-
 
 ## Einrichtung und Update für Makro und Agent
 
-Das Paket `citavi-bridge-mcp-1.0.0.mcpb` aktualisiert die Erweiterung und das mitgelieferte Makro.
+Das Paket `citavi-bridge-mcp-1.1.0.mcpb` aktualisiert die Erweiterung und das mitgelieferte Makro.
 Für eine geführte Einrichtung per KI-Assistent siehe `docs/KI-EINRICHTUNG.md`.
 Nach einem Update das alte Brückenfenster schließen, im bisherigen
 Verbindungsordner `setup_update` ausführen und die aktualisierte
@@ -40,7 +40,8 @@ und ihre Werkzeugliste neu laden. Nach einem abgewiesenen Schreibversuch
 zuerst Zustand und Journal prüfen, dann einen neuen Plan vorbereiten.
 
 Voraussetzungen: Windows, Citavi 7 mit passendem SDK, `uv` (verwaltet Python 3.12 ueber
-`--python-preference only-managed`), Node >= 18 (fuer Claude Desktop) und gewuenschter Claude-Client.
+`--python-preference only-managed`) und gewuenschter Claude-Client. uv einmalig mit
+`winget install --id astral-sh.uv -e` installieren. Node.js bringt Claude Desktop selbst mit.
 
 ```powershell
 # Neue private Verbindung anlegen (ausserhalb des Paketordners; bridge-data <= 130 UTF-16-Zeichen):
@@ -61,7 +62,7 @@ uv run --locked --python 3.12 --python-preference only-managed --project . pytho
 
 ## Toolsets (`CITAVI_MCP_TOOLSETS`) und Offline-Index
 
-In Claude Desktop das Feld **Toolsets (optional)** der Citavi-Erweiterung speichern.
+In Claude Desktop das Feld **Werkzeuggruppen (optional)** der Citavi-Erweiterung speichern.
 Für `list_references_full` und `check_project` reicht `search,analysis`.
 Den Verbindungsordner beibehalten. Die Erweiterung aus- und wieder einschalten.
 Falls der laufende Chat noch die alte Liste zeigt, die Werkzeugliste des Servers
@@ -95,7 +96,7 @@ Abgleich ausgewählte Daten nach der Synchronisierung in Citavi Web prüfen.
    das Citavi-Makro laeuft. Ohne aktive Sitzung liefern Live-Werkzeuge `no-active-bridge-session` mit
    deutschem Hinweis; Offline-Index-Werkzeuge funktionieren weiterhin gegen den letzten Snapshot-Index.
 3. **Citavi verbinden** – Nur das konfigurierte Projekt in Citavi 7 öffnen und
-   [eine Startvariante wählen](docs/KI-EINRICHTUNG.md#3-verbindung-starten).
+   [eine Startvariante wählen](docs/KI-EINRICHTUNG.md#empfohlen-für-citavi-75-unter-windows).
    Auf **Verbunden** im Fenster warten. Bei **Lesen** steht dann **Bereit**.
 4. **Automatische Sitzungsuebernahme:** Nach dem Schliessen des Brueckenfensters oder nach einem
    Citavi-Absturz und erneutem Start der Brücke übernimmt der laufende MCP-Server

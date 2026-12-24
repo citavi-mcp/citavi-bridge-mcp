@@ -82,6 +82,7 @@ class WriteTransportTests(unittest.IsolatedAsyncioTestCase):
             res.set("state", "plan-target-verified-save-required")
             res.set("saveRequired", "true")
             res.set("diffVerified", "true")
+            res.set("highlightDiffVerified", "true")
         elif op == "save":
             res.set("saved", "true")
             res.set("verification", "local-sqlite" if self.fixture.config.project_type == "DesktopSQLite" else "cloud-sdk")
@@ -198,7 +199,8 @@ class WriteTransportTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNotNone(tool.output_schema)
             self.assertEqual(
                 {tool.name for tool in listing.tools if tool.annotations.destructive_hint},
-                {"prepare_remove_attachment", "apply_write_plan"},
+                {"prepare_remove_attachment", "apply_write_plan", "save_project", "rebaseline_write_state",
+                 "run_pdf_import_batch"},
             )
 
             # Step 1: prepare_write_plan (no project mutation)

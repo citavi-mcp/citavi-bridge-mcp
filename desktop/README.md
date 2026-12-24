@@ -1,6 +1,6 @@
 # Optional Claude Desktop extension builder
 
-This folder builds a generic `.mcpb` installer. It does not edit a Claude configuration, start Citavi, initialize a connection, or publish anything. No license has been chosen.
+This folder builds a generic `.mcpb` installer. It does not edit a Claude configuration, start Citavi, initialize a connection, or publish anything. The project is available under the [MIT license](../LICENSE).
 
 ## Contract
 

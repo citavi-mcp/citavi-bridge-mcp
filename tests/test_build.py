@@ -87,7 +87,8 @@ class BuildScriptTests(unittest.TestCase):
 
     def test_ap12_version_040_and_python_312_pin(self):
         from citavi_bridge_mcp import __version__
-        self.assertRegex(__version__, r"^(?:0\.20|1\.0)\.[0-9]+(?:-rc[1-9][0-9]*)?$")
+        self.assertRegex(__version__, r"^[0-9]+\.[0-9]+\.[0-9]+(?:-rc[1-9][0-9]*)?$")
+        self.assertEqual(BRIDGE_TAG, f"bruecke-10.1-v{__version__}")
         pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
         self.assertIn(f'version = "{__version__.replace("-rc", "rc")}"', pyproject)
         self.assertIn('requires-python = "==3.12.*"', pyproject)

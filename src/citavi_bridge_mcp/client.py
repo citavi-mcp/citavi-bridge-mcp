@@ -93,6 +93,10 @@ def _require_nonempty_str(value: object, max_len: int, code: str) -> str:
     return trimmed
 
 
+# The bridge stops these reads itself after 30, 45 and 60 seconds. Waiting longer yields its answer, not an unknown outcome.
+_READ_LIMIT_SECONDS = {"lookup-identifier": 40, "export-attachment": 60, "export-ris": 75}
+
+
 class FileClient:
     def __init__(
         self,
@@ -170,7 +174,8 @@ class FileClient:
             receipt = folder / (attempt_id + ".duplicate-result.xml")
             if receipt.exists():
                 raise BridgeError("attempt-id-collision")
-            expires = datetime.now(timezone.utc) + timedelta(seconds=self.config.timeout_seconds)
+            limit = max(self.config.timeout_seconds, _READ_LIMIT_SECONDS.get(operation, 0))
+            expires = datetime.now(timezone.utc) + timedelta(seconds=limit)
             attrs = {"operation": operation, "session": self.config.session,
                      "projectKey": self.config.project_key, "projectName": self.config.project_name,
                      "projectType": self.config.project_type, "projectPath": self.config.project_path,
@@ -207,7 +212,7 @@ class FileClient:
                 raise BridgeError("request-publication-failed", "rejected-before-publication" if published is False
                                   else "failed-or-unknown", **context) from exc
             record(context, published=True)
-            deadline = time.monotonic() + self.config.timeout_seconds
+            deadline = time.monotonic() + limit
             response_path = folder / (request_id + ".response.xml")
             try:
                 while True:

@@ -4,6 +4,7 @@ Checks:
 1. duplicate         - Duplicate reference candidates via vendor/analyze_duplicates.py
                        (same DOI, same ISBN on independent works, same normalized title + parent).
 2. duplicate_person  - Duplicate persons (exact normalized name & initial vs. full given name).
+                       Names that differ in "von" or "sen." are only reported as similar.
 3. invisible_chars   - Invisible Unicode characters (U+200B, U+200C, U+200D, U+2060, U+FEFF) in names.
 4. missing_required  - Missing required bibliographic fields (title, creators, effective year incl.
                        parent inheritance, periodical for articles, publisher/place for books).
@@ -16,9 +17,9 @@ import json
 import re
 import unicodedata
 
-from .index import SnapshotIndex
+from .index import MAX_UNREADABLE_IDENTIFIERS, SnapshotIndex, read_identifiers
 from .safety import BridgeError
-from .vendor.analyze_duplicates import classify_pair, isbn_values, normalize, normalize_doi
+from .vendor.analyze_duplicates import classify_pair, normalize
 
 PROJECT_CHECK_CATEGORIES: tuple[str, ...] = (
     "duplicate",
@@ -133,9 +134,11 @@ def _check_duplicates(rows: list[dict]) -> tuple[list[dict], list[dict]]:
     """Bucketed duplicate analysis powered by vendor/analyze_duplicates.classify_pair.
 
     Returns ``(findings, incomplete_checks)``. Any bucket exceeding ``MAX_DUPLICATE_BUCKET``
-    is reported explicitly in ``incomplete_checks`` so partial coverage is never silent.
+    and any unreadable DOI or ISBN is reported explicitly in ``incomplete_checks`` so partial coverage
+    is never silent.
     """
     records: list[dict] = []
+    unreadable: list[dict] = []
     by_doi: dict[str, list[int]] = collections.defaultdict(list)
     by_isbn_independent: dict[str, list[int]] = collections.defaultdict(list)
     by_title_parent: dict[tuple[str, str], list[int]] = collections.defaultdict(list)
@@ -143,8 +146,9 @@ def _check_duplicates(rows: list[dict]) -> tuple[list[dict], list[dict]]:
     for row in rows:
         fields = json.loads(row["fields_json"]) if row.get("fields_json") else {}
         rels = json.loads(row["relations_json"]) if row.get("relations_json") else {}
-        doi = normalize_doi(row.get("doi") or fields.get("DOI") or "")
-        isbns, _ = isbn_values(row.get("isbn") or fields.get("ISBN") or "")
+        doi, isbns, gaps = read_identifiers(row["id"], row.get("doi") or fields.get("DOI") or "",
+                                            row.get("isbn") or fields.get("ISBN") or "")
+        unreadable += gaps
         title = row.get("title") or fields.get("Title") or ""
         title_key = _norm_clean(title)
         parent_id = (row.get("parent_id") or "").strip()
@@ -201,6 +205,13 @@ def _check_duplicates(rows: list[dict]) -> tuple[list[dict], list[dict]]:
                     j = capped[pos_j]
                     pair = (i, j) if i < j else (j, i)
                     candidate_pairs.add(pair)
+    if unreadable:
+        incomplete.append({
+            "category": "duplicate",
+            "bucket_kind": "unreadable_identifier",
+            "count": len(unreadable),
+            "items": unreadable[:MAX_UNREADABLE_IDENTIFIERS],
+        })
 
     findings: list[dict] = []
     for i, j in sorted(candidate_pairs):
@@ -256,9 +267,9 @@ def _check_duplicate_persons(person_rows: list[dict]) -> tuple[list[dict], list[
 
     Collapses identical normalized signatures first (avoiding quadratic pair sets) and
     matches initial-bearing signatures against same-(surname, first-initial) groups
-    without any 64-item cap.
+    without any 64-item cap. Prefix and suffix belong to the signature: "Meier sen." is not "Meier jun.".
     """
-    by_exact: dict[tuple[str, tuple[str, ...]], list[dict]] = collections.defaultdict(list)
+    by_exact: dict[tuple, list[dict]] = collections.defaultdict(list)
 
     for p in person_rows:
         last_norm = _norm_clean(p.get("lastName") or "")
@@ -276,14 +287,26 @@ def _check_duplicate_persons(person_rows: list[dict]) -> tuple[list[dict], list[
             "last_norm": last_norm,
             "given_toks": given_toks,
         }
-        by_exact[(last_norm, given_toks)].append(entry)
+        affixes = (_given_tokens(p.get("prefix") or "", ""), _given_tokens(p.get("suffix") or "", ""))
+        by_exact[(last_norm, given_toks, affixes)].append(entry)
 
     findings: list[dict] = []
+
+    def _similar(ids: list[str], names: list[str]) -> None:
+        findings.append({
+            "category": "duplicate_person",
+            "subcategory": "different-affix",
+            "ids": ids,
+            "description": "Ähnliche Personen (Namenszusatz verschieden, nicht identisch): "
+                           + " / ".join(f"«{name}»" for name in names[:4]),
+        })
+
+    by_name: dict[tuple, list[dict]] = collections.defaultdict(list)
     # Map (last_norm, first_letter_of_given) -> list of unique signature representatives
     by_last_first_char: dict[tuple[str, str], list[dict]] = collections.defaultdict(list)
 
     for sig in sorted(by_exact.keys()):
-        last_norm, given_toks = sig
+        last_norm, given_toks, affixes = sig
         members_sorted = sorted(by_exact[sig], key=lambda x: x["id"])
         ids = [m["id"] for m in members_sorted]
         if len(members_sorted) >= 2:
@@ -294,15 +317,21 @@ def _check_duplicate_persons(person_rows: list[dict]) -> tuple[list[dict], list[
                 "ids": ids,
                 "description": f"Doppelte Person (identischer normalisierter Name): {names_preview}",
             })
+        by_name[(last_norm, given_toks)].append({"ids": ids, "display": members_sorted[0]["display"]})
         if last_norm and given_toks:
             rep = {
                 "sig": sig,
                 "ids": ids,
                 "display": members_sorted[0]["display"],
                 "given_toks": given_toks,
+                "affixes": affixes,
                 "has_initial": any(len(tok) == 1 for tok in given_toks),
             }
             by_last_first_char[(last_norm, given_toks[0][0])].append(rep)
+
+    for same_name in by_name.values():
+        if len(same_name) >= 2:
+            _similar(sorted(i for m in same_name for i in m["ids"]), [m["display"] for m in same_name])
 
     incomplete: list[dict] = []
     for (last_norm, first_ch), reps in sorted(by_last_first_char.items()):
@@ -325,6 +354,9 @@ def _check_duplicate_persons(person_rows: list[dict]) -> tuple[list[dict], list[
                     break
                 if _is_initial_vs_full_match(a["given_toks"], b["given_toks"]):
                     pair_ids = sorted([*a["ids"], *b["ids"]])
+                    if a["affixes"] != b["affixes"]:
+                        _similar(pair_ids, [a["display"], b["display"]])
+                        continue
                     findings.append({
                         "category": "duplicate_person",
                         "subcategory": "initial-vs-full",
@@ -586,7 +618,9 @@ def run_project_check(
     returned = all_findings[:limit]
     any_ids_truncated = any(f.get("ids_truncated") for f in returned)
     coverage_complete = not incomplete_checks
-    truncated = (total_findings > limit) or (not coverage_complete) or any_ids_truncated
+    # An unreadable identifier is a gap in the data. A higher limit would not reveal more.
+    capped = any(check["bucket_kind"] != "unreadable_identifier" for check in incomplete_checks)
+    truncated = (total_findings > limit) or capped or any_ids_truncated
 
     ctrl = index.freshness_control(meta)
     ctrl.update({

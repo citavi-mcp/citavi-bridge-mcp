@@ -824,7 +824,7 @@ class TestV060WordAndIndex(unittest.TestCase):
                     idx = len([c for c in calls if c[0] == "prepare"])
                     return {"control": {"outcome": "success"}, "data": {"plan_path": f"p{idx}.xml", "plan_sha256": f"{idx:064x}"}}
 
-                def apply_write_plan(self, plan_path: str, expected_plan_sha256: str, archive_evidence_path=None):
+                def apply_write_plan(self, plan_path: str, expected_plan_sha256: str, archive_evidence_path=None, *, _following_imports=()):
                     calls.append(("apply", {"plan_path": plan_path, "ev": archive_evidence_path}))
                     return {"control": {"outcome": "success"}, "data": {"created_reference_ids": ["11111111-1111-1111-1111-111111111111"]}}
 

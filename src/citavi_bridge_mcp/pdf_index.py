@@ -53,6 +53,9 @@ def _catalog(tools, matches):
     return _binding(cfg.project_key, cfg.project_path, cfg.project_name), rows
 
 
+_LAYOUT = 1  # raise when stored page text changes, so that build reads all pages again
+
+
 @contextmanager
 def _store(index_path, roots, binding, build):
     path = index_path.with_name("pdf-" + binding + ".sqlite3")
@@ -71,6 +74,12 @@ def _store(index_path, roots, binding, build):
             db.execute("PRAGMA temp_store=MEMORY")
             db.execute("PRAGMA secure_delete=ON")
             if build:
+                if db.execute("PRAGMA user_version").fetchone()[0] != _LAYOUT:
+                    # Older indexes hold two-column pages row by row. Their pages must be read again.
+                    db.executescript(f"""
+                        DROP TABLE IF EXISTS docs; DROP TABLE IF EXISTS retry_queue; DROP TABLE IF EXISTS pages;
+                        PRAGMA user_version={_LAYOUT};
+                    """)
                 db.executescript("""
                     CREATE TABLE IF NOT EXISTS docs(location_id TEXT PRIMARY KEY, reference_id TEXT,
                         title TEXT, reference_type TEXT, stamp TEXT, n INTEGER DEFAULT 0,

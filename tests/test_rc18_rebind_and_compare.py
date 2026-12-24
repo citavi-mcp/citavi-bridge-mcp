@@ -352,7 +352,8 @@ class OperationalRebindAcceptanceTests(unittest.IsolatedAsyncioTestCase):
 
         # P1-2: CloudOriginalWrites confirmation does NOT transfer to another project
         conn_orig = self.base / "orig-rebind"
-        setup.initialize(conn_orig, WRONG_CID, "Original A", self.uv, root=REPO, write_mode="CloudOriginalWrites")
+        setup.initialize(conn_orig, WRONG_CID, "Original A", self.uv, root=REPO, write_mode="CloudOriginalWrites",
+                         confirm_original_writes=True)
         with self.assertRaises(BridgeError) as ctx_orig:
             setup.rebind(conn_orig, RIGHT_CID, "Original B", root=REPO)
         self.assertEqual(ctx_orig.exception.code, "original-writes-confirmation-required")

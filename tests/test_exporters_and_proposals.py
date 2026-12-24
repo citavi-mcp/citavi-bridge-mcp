@@ -168,7 +168,8 @@ class ExportersAndProposalsMcpTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNotNone(tool.output_schema)
             self.assertEqual(
                 {tool.name for tool in listing.tools if tool.annotations.destructive_hint},
-                {"prepare_remove_attachment", "apply_write_plan"},
+                {"prepare_remove_attachment", "apply_write_plan", "save_project", "rebaseline_write_state",
+                 "run_pdf_import_batch"},
             )
 
             # 1. prepare_field_edit (incl. XML-special chars safely escaped)

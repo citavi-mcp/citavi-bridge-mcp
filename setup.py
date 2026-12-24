@@ -432,11 +432,22 @@ def _clear_startup_rejection(connection: Path) -> None:
         pass
 
 
+_INDEX_FILE_RE = re.compile(r"(?:citavi-index|pdf-.+)\.sqlite3(?:-wal|-shm|-journal)?")
+
+
 def _clear_stale_index(connection: Path) -> None:
-    """Remove stale SQLite index when rebinding to a different Cloud-ID; fail closed if removal or path check fails."""
-    idx_path = exact_canonical_child(connection, "Index", "citavi-index.sqlite3")
-    if idx_path.is_file():
-        idx_path.unlink()
+    """Remove the reference index and all PDF text indexes when rebinding to a different Cloud-ID.
+
+    Fails closed if removal or path check fails.
+    """
+    folder = exact_canonical_child(connection, "Index")
+    if not folder.is_dir():
+        return
+    for name in sorted(entry.name for entry in folder.iterdir()):
+        if _INDEX_FILE_RE.fullmatch(name):
+            path = exact_canonical_child(connection, "Index", name)
+            if path.is_file():
+                path.unlink()
 
 
 def _validate_previous_machine(previous: object) -> str:
@@ -563,7 +574,7 @@ def _build_connection_payloads(
     }
 
 
-QUICK_GUIDE = '# Citavi Bridge auf einen Blick\n\n**Start** · Öffne das Projekt in Citavi und wähle **Extras → Citavi Bridge verbinden…**. Bei der ersten Verbindung zur bestehenden Einrichtung wähle die eigene `machine.json`. Sobald **Verbunden** erscheint, bitte Claude um `bridge_status`. Prüfe den Projektnamen und die vier Zeilen der Startprüfung. Eine neue Verbindung liest nur.\n\n## Wer darf was?\n\n| Auswahl | Wirkung |\n| --- | --- |\n| Nein | Start jeder Sitzung. Die KI darf nichts ändern. |\n| Bis zum Speichern | Ein geprüfter Plan mit anschliessendem Speichern oder ein Neuabgleich. |\n| Ganze Sitzung | Mehrere Pläne bis zum Schliessen. Bei Fehlern kann die Freigabe früher enden. |\n\nFehlen Schreibrechte, bleibt die Auswahl deaktiviert. Nur du erteilst die Freigabe im Fenster. Bei **PDF-Inhalte** schaltest du das Lesen mit **Freigeben** und **Ausschalten** ein und aus. Starte es nur, wenn du den Inhalt weitergeben darfst. Für automatische Sicherungen ist es ebenfalls erforderlich. Die zusätzliche Offline-Freigabe gilt nach dem Schliessen für höchstens 24 Stunden. Erneutes Verbinden beendet sie. Bereits erfasste Zitate und Notizen bleiben lesbar.\n\n**Neuabgleich nötig** · Bitte Claude zuerst um den Vergleich des Standes. Prüfe die Unterschiede in Citavi. Nur wenn alles stimmt, gib die Sicherung und den Neuabgleich frei. **Gesperrt** · Wiederhole keinen fehlgeschlagenen Auftrag. Schalte Schreiben aus, bewahre Sicherungen und Protokolle auf und kopiere die Diagnose. Kläre ungespeicherte Änderungen, bevor du eine Sperre aufhebst.\n\n**Ordner** · `Inputs` ist für deine Eingabedateien und Archivbelege. In `imports` legt die Brücke geprüfte Kopien für Citavi ab. Bearbeite diese Arbeitskopien nicht.\n\n## Fünf Aufträge für Claude\n\n1. „Prüfe die Verbindung und nenne mir das Projekt und die aktiven Freigaben.“\n2. „Suche Kommentare zum rechtlichen Gehör in meinen Titeln.“\n3. „Zeige mir die Titel ohne Erscheinungsjahr, auch nach Prüfung des Elternwerks.“\n4. „Zeige mir die Citavi-Felder der Fussnote 42 in meiner Word-Datei.“\n5. „Plane die Korrektur dieses Titels und zeige mir vorher und nachher. Warte vor dem Anwenden.“\n'
+QUICK_GUIDE = '# Citavi Bridge auf einen Blick\n\n**Start** · Öffne das Projekt in Citavi und wähle **Extras → Citavi Bridge verbinden…**. Bei der ersten Verbindung zur bestehenden Einrichtung wähle die eigene `machine.json`. Sobald **Verbunden** erscheint, bitte Claude um `bridge_status`. Prüfe den Projektnamen und die vier Zeilen der Startprüfung. Eine neue Verbindung liest nur.\n\n## Wer darf was?\n\n| Auswahl | Wirkung |\n| --- | --- |\n| Nein | Start jeder Sitzung. Die KI darf nichts ändern. |\n| Bis zum Speichern | Ein geprüfter Plan mit anschliessendem Speichern oder ein Neuabgleich. |\n| Ganze Sitzung | Mehrere Pläne bis zum Schliessen. Bei Fehlern kann die Freigabe früher enden. |\n\nFehlen Schreibrechte, bleibt die Auswahl deaktiviert. Nur du erteilst die Freigabe im Fenster. Bei **PDF-Inhalte** schaltest du das Lesen mit **Freigeben** und **Ausschalten** ein und aus. Starte es nur, wenn du den Inhalt weitergeben darfst. Für automatische Sicherungen ist es ebenfalls erforderlich. Die zusätzliche Offline-Freigabe gilt nach dem Schliessen für höchstens 24 Stunden. Erneutes Verbinden beendet sie. Bereits erfasste Zitate und Notizen bleiben lesbar.\n\n**Neuabgleich nötig** · Bitte Claude zuerst um den Vergleich des Standes. Prüfe die Unterschiede in Citavi. Nur wenn alles stimmt, gib die Sicherung und den Neuabgleich frei. **Gesperrt** · Wiederhole keinen fehlgeschlagenen Auftrag. Schalte Schreiben aus, bewahre Sicherungen und Protokolle auf und kopiere die Diagnose. Kläre ungespeicherte Änderungen, bevor du eine Sperre aufhebst.\n\n**Ordner** · `Inputs` ist für deine Eingabedateien und Archivbelege. In `imports` legt die Brücke geprüfte Kopien für Citavi ab. Bearbeite diese Arbeitskopien nicht.\n\n## Fünf Aufträge für Claude\n\n1. „Prüfe die Verbindung und nenne mir das Projekt und die aktiven Freigaben.“\n2. „Suche Kommentare zum rechtlichen Gehör in meinen Titeln.“\n3. „Zeige mir die Titel ohne Erscheinungsjahr, auch nach Prüfung des Elternwerks.“\n4. „Zeige mir die Citavi-Felder der Fussnote 42 in meiner Word-Datei.“\n5. „Plane die Korrektur dieses Titels und zeige mir vorher und nachher. Warte vor dem Anwenden.“\n\nFür die Aufträge 2 bis 4 trägst du in den Einstellungen der Erweiterung im Feld **Werkzeuggruppen (optional)** `search,analysis` ein. Schalte die Erweiterung danach aus und wieder ein. Auftrag 5 braucht zusätzlich `write` und eine Verbindung, die Änderungen erlaubt.\n'
 
 
 def _write_connection_files(
@@ -648,12 +659,16 @@ def initialize(
     offline=False,
     write_mode="readonly",
     confirm_local_writes=False,
+    confirm_original_writes=False,
     env_names=ENV_NAMES,
 ):
     root = absolute(str(root))
     identity = kit_identity(root)
     if write_mode not in SUPPORTED_SETUP_WRITE_MODES:
         raise ValueError(f"Unsupported write_mode: {write_mode}")
+    if write_mode == "CloudOriginalWrites" and confirm_original_writes is not True:
+        # Same gate as setup_rebind: no path may create a writable original connection silently.
+        raise BridgeError("original-writes-confirmation-required")
     if not isinstance(project_name, str):
         raise ValueError("Explicit exact cloud ID/name required")
     try:
@@ -1137,6 +1152,7 @@ def main():
     target.add_argument("--project-path")
     target.add_argument("--use-selection", action="store_true")
     init.add_argument("--confirm-local-writes", action="store_true")
+    init.add_argument("--confirm-original-writes", action="store_true")
     init.add_argument("--write-mode",default="readonly",choices=SUPPORTED_SETUP_WRITE_MODES)
     init.add_argument("--project-name");init.add_argument("--uv",required=True,type=Path)
     init.add_argument("--claude",type=Path);init.add_argument("--input-root",action="append",type=Path)
@@ -1160,7 +1176,7 @@ def main():
     try:
         if args.action=="initialize":
             if args.use_selection:
-                if args.project_name or args.write_mode != "readonly" or args.confirm_local_writes:
+                if args.project_name or args.write_mode != "readonly" or args.confirm_local_writes or args.confirm_original_writes:
                     raise ValueError("Project selection only creates read-only connections")
                 args.project_name, selected, args.write_mode = project_selection(args.connection_dir)
                 if args.write_mode == "LocalReadOnly":
@@ -1171,6 +1187,7 @@ def main():
                 raise ValueError("Use --project-path for a local project or --cloud-id for a cloud project")
             initialize(args.connection_dir,args.project_path or args.cloud_id,args.project_name,args.uv,
                        confirm_local_writes=args.confirm_local_writes,
+                       confirm_original_writes=args.confirm_original_writes,
                        input_roots=args.input_root,claude=args.claude,sync_envs=not args.skip_sync,
                        offline=args.offline,write_mode=args.write_mode)
         elif args.action=="update":

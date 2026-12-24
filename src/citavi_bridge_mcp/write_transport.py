@@ -99,6 +99,9 @@ ALLOWED_PLAN_OPERATIONS = frozenset({
     "undo-organize",
 })
 
+# How long the bridge window waits for the person before it treats the plan as declined. The macro accepts 10 to 120.
+DECISION_SECONDS = 120
+
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}\Z")
 _XML_DECL_RE = re.compile(r"^\s*(?:<\?xml\s+[^?]*\?>\s*)?", re.DOTALL)
 _ARCHIVE_MAX_AGE = timedelta(hours=24)
@@ -513,6 +516,33 @@ def _extract_bridge_apply_meta(result: ET.Element, *, plan_sdk_save: bool | None
     return meta
 
 
+def _series_details(result) -> dict:
+    """Series the plan assigned, and what an undo did with the series the plan had created."""
+    details = {}
+    if result.get("seriesTitleId"):
+        details["series_title_id"] = result.get("seriesTitleId")
+        details["series_created"] = result.get("seriesCreated") == "true"
+    removed = result.get("removedSeriesTitleIds") or result.get("removedSeriesTitleId")
+    if removed:
+        details["removed_series_title_ids"] = removed.split(",")
+    remaining = result.get("remainingSeriesTitleIds") or result.get("remainingSeriesTitleId")
+    if remaining:
+        details["remaining_series_title_ids"] = remaining.split(",")
+    return details
+
+
+def _remaining_import_details(result) -> dict:
+    """Persons, publishers, periodicals and series an undone import had created. The bridge leaves them in the project."""
+    raw = result.get("remainingImportedEntities") or ""
+    entities = [dict(zip(("section", "id"), item.split(":", 1))) for item in raw.split(",") if ":" in item]
+    if not entities:
+        return {}
+    return {"remaining_imported_entities": entities,
+            "remaining_imported_entities_note": "Der Titel ist entfernt. Personen, Verlage, Zeitschriften oder Reihen, die der Import neu "
+                                                "angelegt hat, bleiben im Projekt, weil sie anderswo verwendet sein können. "
+                                                "Unbenutzte löscht die Person bei Bedarf in Citavi."}
+
+
 def _attachment_details(result: ET.Element) -> dict | None:
     item = result.find("attachment")
     if item is None:
@@ -531,8 +561,9 @@ def _attachment_details(result: ET.Element) -> dict | None:
 
 def _build_apply_verification(result: ET.Element) -> dict:
     """Map bruecke-10.1 diffVerified / highlightDiffVerified attributes to typed verification fields."""
-    diff_verified = _parse_tri_bool(result.get("diffVerified"), default_when_absent=True)
-    highlight_diff_verified = _parse_tri_bool(result.get("highlightDiffVerified"), default_when_absent=True)
+    # A missing value is unknown. Only an explicit "true" from the bridge confirms the comparison.
+    diff_verified = _parse_tri_bool(result.get("diffVerified"), default_when_absent=None)
+    highlight_diff_verified = _parse_tri_bool(result.get("highlightDiffVerified"), default_when_absent=None)
     warnings: list[str] = []
     if diff_verified is False:
         scope = "unverified"
@@ -675,6 +706,7 @@ class PlanWriteTransport:
         child_fragments: tuple[bytes, ...] = (),
         *,
         timeout_override: float | None = None,
+        decision_seconds: int = 0,
         plan_operation: str | None = None,
         plan_sdk_save: bool | None = None,
     ):
@@ -716,6 +748,7 @@ class PlanWriteTransport:
                 "requestId": request_id,
                 "attemptId": attempt_id,
                 "expiresUtc": expires.isoformat(timespec="microseconds").replace("+00:00", "Z"),
+                **({"decisionSeconds": str(decision_seconds)} if decision_seconds else {}),
                 **extra_attrs,
             }
             payload_bytes = _build_command_bytes(attrs, child_fragments)
@@ -761,6 +794,7 @@ class PlanWriteTransport:
                 ) from exc
             record(context, published=True)
             deadline = time.monotonic() + effective_timeout
+            thinking_time = decision_seconds
             response_path = folder / (request_id + ".response.xml")
             try:
                 while True:
@@ -835,7 +869,9 @@ class PlanWriteTransport:
                                     and result.get("rolledBackCleanly") != "true"
                                     and result.get("state") not in ("plan-failed-or-unknown", "plan-rolled-back-clean")
                                 ):
+                                    declined = result.get("errorCode") == "user-declined"
                                     err_code = ("pdf-read-disabled" if pdf_denied
+                                                else "user-declined" if declined
                                                 else "person-name-not-unique" if "PERSON_NAME_NOT_UNIQUE" in err_text
                                                 else "bridge-rejected-before-mutation")
                                 else:
@@ -845,7 +881,8 @@ class PlanWriteTransport:
                                     )
                                 raise BridgeError(
                                     err_code, "rolled-back-verified" if rolled_back_cleanly and plan_operation == "change-reference-type" else "rejected-before-mutation",
-                                    safe_to_retry_after_fix=True,
+                                    # A person who said no is not asked again on the adapter's own initiative.
+                                    safe_to_retry_after_fix=err_code != "user-declined",
                                     project_mutated=False, **failure_meta, **context,
                                 )
                             self.check_manifest()
@@ -853,6 +890,11 @@ class PlanWriteTransport:
                     if time.monotonic() >= deadline:
                         target = request_path.with_name(request_path.name + ".cancelled")
                         cancelled = cancel_before_claim(request_path, target)
+                        if not cancelled and thinking_time:
+                            # The bridge has the order. The person may have used the whole time to read the plan.
+                            deadline += thinking_time
+                            thinking_time = 0
+                            continue
                         raise BridgeError(
                             "request-timeout",
                             "cancelled-before-claim" if cancelled else "failed-or-unknown",
@@ -1087,6 +1129,8 @@ class PlanWriteTransport:
         plan_path: str,
         expected_plan_sha256: str,
         archive_evidence_path: str | None = None,
+        *,
+        _following_imports: tuple[str, ...] = (),
     ) -> dict:
         self._require_write_authorized()
         if type(expected_plan_sha256) is not str or not _SHA256_RE.fullmatch(expected_plan_sha256):
@@ -1119,6 +1163,10 @@ class PlanWriteTransport:
             ev_bytes = self._read_confined_input(archive_evidence_path, ".xml", 1024 * 1024)
             ev_outer = validate_archive_evidence(ev_bytes, self.config, now=self._now())
             fragments.append(ev_outer)
+        if _following_imports:
+            # The bridge window shows these imports together with this plan and asks once. Each still gets its own plan,
+            # and the bridge asks again unless that plan does exactly what was shown here.
+            fragments.append(b"<importBatch>" + b"".join(strip_xml_prolog(p.encode("utf-8")) for p in _following_imports) + b"</importBatch>")
 
         apply_timeout = self._estimate_apply_timeout(cmd_nodes[0], plan_sdk_save)
 
@@ -1128,6 +1176,7 @@ class PlanWriteTransport:
                 {"planSha256": expected_plan_sha256},
                 tuple(fragments),
                 timeout_override=apply_timeout,
+                decision_seconds=DECISION_SECONDS,
                 plan_operation=cmd_nodes[0].get("operation"),
                 plan_sdk_save=plan_sdk_save,
             )
@@ -1197,6 +1246,8 @@ class PlanWriteTransport:
                 control_extra[k] = v
             else:
                 untrusted_meta[k] = v
+        if result.get("confirmation") in ("user", "batch"):
+            control_extra["confirmation"] = result.get("confirmation")
         if "upload_outcome" not in control_extra:
             control_extra["upload_outcome"] = "unknown"
 
@@ -1234,9 +1285,8 @@ class PlanWriteTransport:
             apply_data["attachment"] = attachment
             if attachment["size_warning"]:
                 apply_data["verification_warnings"].append(attachment["size_warning"])
-        if result.get("seriesTitleId"):
-            apply_data["series_title_id"] = result.get("seriesTitleId", "")
-            apply_data["series_created"] = result.get("seriesCreated") == "true"
+        apply_data.update(_series_details(result))
+        apply_data.update(_remaining_import_details(result))
         return {
             "control": self._control(context, **control_extra),
             "data": apply_data,
@@ -1588,7 +1638,8 @@ class PlanWriteTransport:
             progress("rebaselining", {"evidence_path": resolved_evidence_path,
                                       "archive_sha256": info["archive_sha256"]})
         attrs = {"clearPermanentSaveBlock": "true"} if clear_permanent_save_block else {}
-        result, context = self._execute_write_op("rebaseline-write-state", attrs, (ev_outer,), timeout_override=180.0)
+        result, context = self._execute_write_op("rebaseline-write-state", attrs, (ev_outer,), timeout_override=180.0,
+                                                 decision_seconds=DECISION_SECONDS)
         pruned = (
             self._prune_old_bridge_archives(created_archive_path, keep_previous=keep_previous_archives)
             if (auto_archived and created_archive_path and not resumed)

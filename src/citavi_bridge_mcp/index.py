@@ -24,7 +24,7 @@ import uuid
 
 from .exporters import format_bibtex, format_csl_json
 from .safety import BridgeError, ClientLock, confined, exact_confined, publish_new, xml
-from .vendor.analyze_duplicates import isbn_values, normalize, normalize_doi
+from .vendor.analyze_duplicates import isbn_values, normalize, normalize_doi, normalize_isbn
 
 INDEX_SCHEMA_VERSION = "5"
 MAX_SNAPSHOT_BYTES = 64 * 1024 * 1024
@@ -94,6 +94,31 @@ INDEX_ENTITY_KINDS = frozenset({
     "persons", "periodicals", "publishers", "seriesTitles",
     "groups", "keywords", "tasks", "referenceLinks",
 })
+
+MAX_UNREADABLE_IDENTIFIERS = 100
+_ISBN_RE = re.compile(r"(?<![\dX])(?<![\dX]-)(?:97[89][\s-]?)?(?:\d[\s-]?){9}[\dX](?!-?[\dX])", re.IGNORECASE)
+_DOI_LABEL_RE = re.compile(r"^\s*(?:doi(?!\.org)[\s:]*)?(?:(?:https?://)?(?:dx\.|www\.)?doi\.org/)?", re.IGNORECASE)
+
+
+def _read_isbns(raw: str) -> tuple[set[str], bool]:
+    """Valid ISBNs, also beside additions such as "(Print)", and whether a number stayed unread."""
+    valid, rest = isbn_values(re.sub("[\u2010-\u2015]", "-", raw))
+    unread = False
+    for part in rest:
+        found = [normalize_isbn(number) for number in _ISBN_RE.findall(part)]
+        valid.update(filter(None, found))
+        unread |= "" in found or re.search(r"\d(?:[\s-]?\d){6}", _ISBN_RE.sub("", part)) is not None
+    return valid, unread or bool(rest) and not valid
+
+
+def read_identifiers(reference_id: str, doi: str, isbn: str) -> tuple[str, set[str], list[dict]]:
+    """DOI, ISBNs and the values that could not be read. Those are missing from every comparison and must be named."""
+    key = normalize_doi(_DOI_LABEL_RE.sub("", doi, count=1))
+    isbns, unread = _read_isbns(isbn)
+    gaps = [("DOI", doi)] if doi.strip() and not key else []
+    if unread:
+        gaps.append(("ISBN", isbn))
+    return key, isbns, [{"id": reference_id, "field": field, "value": value.strip()[:200]} for field, value in gaps]
 
 
 def _sanitize_fts_query(raw: str) -> str:
@@ -1034,16 +1059,22 @@ class SnapshotIndex:
             rows = conn.execute(
                 "SELECT id, reference_type, title, year, doi, isbn FROM references_tbl"
             ).fetchall()
+
+        def identifiers(doi: str, isbn: str) -> tuple[set[str], set[str]]:
+            # Read as in find_duplicates. The plain spelling stays a key, so an unreadable value still finds its equal.
+            key, isbns, _ = read_identifiers("", doi, isbn)
+            return ({key, doi.strip().lower()} - {""},
+                    (isbns | {re.sub(r"[^0-9Xx]", "", isbn).upper()}) - {""})
+
         by_doi: dict[str, list[dict]] = {}
         by_isbn: dict[str, list[dict]] = {}
         by_title: dict[str, list[dict]] = {}
         for r in rows:
             item = {"id": r["id"], "title": r["title"] or "", "year": r["year"] or "", "reference_type": r["reference_type"] or ""}
-            doi = (r["doi"] or "").strip().lower()
-            if doi:
+            dois, isbns = identifiers(r["doi"] or "", r["isbn"] or "")
+            for doi in dois:
                 by_doi.setdefault(doi, []).append(item)
-            isbn = re.sub(r"[^0-9Xx]", "", r["isbn"] or "").upper()
-            if isbn:
+            for isbn in isbns:
                 by_isbn.setdefault(isbn, []).append(item)
             tkey = _unicode_fold(re.sub(r"\s+", " ", (r["title"] or "").strip()))
             if tkey:
@@ -1053,15 +1084,14 @@ class SnapshotIndex:
             fields = rec.get("fields") or {}
             matches: list[dict] = []
             seen_ids: set[str] = set()
-            doi = (fields.get("Doi") or "").strip().lower()
-            if doi and doi in by_doi:
-                for m in by_doi[doi]:
+            dois, isbns = identifiers(fields.get("Doi") or "", fields.get("Isbn") or "")
+            for doi in sorted(dois):
+                for m in by_doi.get(doi, ()):
                     if m["id"] not in seen_ids:
                         seen_ids.add(m["id"])
                         matches.append({**m, "match_by": "doi"})
-            isbn = re.sub(r"[^0-9Xx]", "", fields.get("Isbn") or "").upper()
-            if isbn and isbn in by_isbn:
-                for m in by_isbn[isbn]:
+            for isbn in sorted(isbns):
+                for m in by_isbn.get(isbn, ()):
                     if m["id"] not in seen_ids:
                         seen_ids.add(m["id"])
                         matches.append({**m, "match_by": "isbn"})
@@ -1493,7 +1523,7 @@ class SnapshotIndex:
 
     def list_entities(self, kind: str, *, query: str = "", limit: int = 50, offset: int = 0) -> tuple[dict, dict]:
         if kind not in INDEX_ENTITY_KINDS:
-            raise BridgeError("invalid-entity-kind")
+            raise BridgeError("saved-searches-live-only" if kind == "savedSearches" else "invalid-entity-kind")
         if type(limit) is not int or not 1 <= limit <= 200:
             raise BridgeError("invalid-limit")
         if type(offset) is not int or offset < 0 or offset > 2147483647:
@@ -1577,10 +1607,11 @@ class SnapshotIndex:
         by_isbn_title: dict[tuple[str, str], list[dict]] = collections.defaultdict(list)
         by_doi_isbn_title: dict[tuple[str, str, str], list[dict]] = collections.defaultdict(list)
         isbn_records: list[dict] = []
+        unreadable: list[dict] = []
 
         for r in rows:
-            d = normalize_doi(r["doi"]) or ""
-            valid_isbns_raw, _ = isbn_values(r["isbn"])
+            d, valid_isbns_raw, gaps = read_identifiers(r["id"], r["doi"], r["isbn"])
+            unreadable += gaps
             isbns = frozenset(valid_isbns_raw)
             tk = normalize(r["title"]) or ""
             if not d and not isbns and not tk:
@@ -1722,8 +1753,13 @@ class SnapshotIndex:
             "candidate_count": candidate_count,
             "returned": len(returned_candidates),
             "truncated": truncated,
+            "coverage_complete": not unreadable,
+            "unreadable_identifier_count": len(unreadable),
         })
-        return ctrl, {"candidates": returned_candidates}
+        data = {"candidates": returned_candidates}
+        if unreadable:
+            data["unreadable_identifiers"] = unreadable[:MAX_UNREADABLE_IDENTIFIERS]
+        return ctrl, data
 
     def semantic_search(self, query: str, *, scope: str = "all", limit: int = 15) -> tuple[dict, dict]:
         if type(query) is not str or not query.strip():
@@ -1795,7 +1831,7 @@ class SnapshotIndex:
         *,
         reference_ids: list[str] | None = None,
         limit: int = 500,
-    ) -> tuple[dict[str, str], list[dict]]:
+    ) -> tuple[dict[str, str], list[dict], int]:
         if type(limit) is not int or not 1 <= limit <= 5000:
             raise BridgeError("invalid-limit")
         if reference_ids is not None:
@@ -1812,12 +1848,20 @@ class SnapshotIndex:
                     f"SELECT * FROM references_tbl WHERE id IN ({placeholders}) ORDER BY year DESC, title ASC, id ASC LIMIT ?",
                     [*cleaned, limit],
                 ).fetchall()
+                total = conn.execute(
+                    f"SELECT COUNT(*) FROM references_tbl WHERE id IN ({placeholders})", cleaned
+                ).fetchone()[0]
             else:
                 rows = conn.execute(
                     "SELECT * FROM references_tbl ORDER BY year DESC, title ASC, id ASC LIMIT ?",
                     (limit,),
                 ).fetchall()
-            records = [dict(r) for r in rows]
+                total = conn.execute("SELECT COUNT(*) FROM references_tbl").fetchone()[0]
+            # A comma in a corporate name must not be read as "last, first".
+            corporate = {r["name"].strip() for r in conn.execute(
+                "SELECT name, extra_json FROM entities WHERE kind = 'persons' AND name LIKE '%,%'"
+            ) if json.loads(r["extra_json"]).get("isOrganization") is True}
+            records = [{**dict(r), "organization_names": corporate} for r in rows]
             # Resolve parent work metadata (e.g. edited volume booktitle/container-title for Contributions)
             # over the exact same open database connection, even for single-reference exports.
             parent_ids = sorted({rec["parent_id"].strip() for rec in records if (rec.get("parent_id") or "").strip()})
@@ -1841,7 +1885,17 @@ class SnapshotIndex:
                         rec["parent_place"] = parent.get("place") or ""
                         rec["parent_year"] = parent.get("year") or ""
                         rec["parent_isbn"] = parent.get("isbn") or ""
-        return meta, records
+        return meta, records, total
+
+    @staticmethod
+    def _export_counts(count: int, total: int) -> tuple[dict, dict]:
+        """Return (control, data) counters. A shortened export must never look complete."""
+        counts = {"count": count, "total": total, "truncated": count < total}
+        hint = {"hint": (
+            f"Der Export enthält {count} von {total} Titeln. Mit höherem limit (höchstens 5000) "
+            "oder in Teilen über reference_ids wiederholen."
+        )} if count < total else {}
+        return {**counts, **hint}, counts
 
     def _maybe_save_export(
         self,
@@ -1869,12 +1923,13 @@ class SnapshotIndex:
         save_name: str | None = None,
         export_dir: Path | None = None,
     ) -> tuple[dict, dict]:
-        meta, records = self._fetch_export_rows(reference_ids=reference_ids, limit=limit)
+        meta, records, total = self._fetch_export_rows(reference_ids=reference_ids, limit=limit)
         text = format_bibtex(records)
         artifact = self._maybe_save_export(save_name, ".bib", text.encode("utf-8"), export_dir)
         ctrl = self.freshness_control(meta)
-        ctrl.update({"format": "bibtex", "count": len(records), "local_artifact_created": artifact is not None})
-        data: dict = {"count": len(records), "bibtex": text}
+        ctrl_counts, data_counts = self._export_counts(len(records), total)
+        ctrl.update({"format": "bibtex", **ctrl_counts, "local_artifact_created": artifact is not None})
+        data: dict = {**data_counts, "bibtex": text}
         if artifact is not None:
             data["artifact"] = artifact
         return ctrl, data
@@ -1887,13 +1942,14 @@ class SnapshotIndex:
         save_name: str | None = None,
         export_dir: Path | None = None,
     ) -> tuple[dict, dict]:
-        meta, records = self._fetch_export_rows(reference_ids=reference_ids, limit=limit)
+        meta, records, total = self._fetch_export_rows(reference_ids=reference_ids, limit=limit)
         items = format_csl_json(records)
         encoded = (json.dumps(items, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
         artifact = self._maybe_save_export(save_name, ".csl.json", encoded, export_dir)
         ctrl = self.freshness_control(meta)
-        ctrl.update({"format": "csl-json", "count": len(items), "local_artifact_created": artifact is not None})
-        data: dict = {"count": len(items), "items": items}
+        ctrl_counts, data_counts = self._export_counts(len(items), total)
+        ctrl.update({"format": "csl-json", **ctrl_counts, "local_artifact_created": artifact is not None})
+        data: dict = {**data_counts, "items": items}
         if artifact is not None:
             data["artifact"] = artifact
         return ctrl, data

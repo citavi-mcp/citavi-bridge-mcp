@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
+const { spawnSync } = require('node:child_process');
 const { argumentsFor, findUvInPath, isDirectEntryPoint, launch, stripBidiControls } = require('./launch.cjs');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'Citavi Brücke '));
@@ -44,7 +45,40 @@ test('optional uv_path falls back to PATH when omitted or empty, and errors clea
     assert.equal(resolved.executable, pathUv);
     assert.equal(resolved.connection, connection);
   }
-  assert.throws(() => argumentsFor(['--connection-dir', connection], root, { PATH: '' }), /uv executable not found in PATH/);
+  assert.throws(() => argumentsFor(['--connection-dir', connection], root, { PATH: '' }), { code: 'uv-not-found', message: /winget install --id astral-sh\.uv -e/ });
+});
+test('without uv the launcher serves setup_status with the install command, and nothing else', () => {
+  const requests = [
+    { jsonrpc: '2.0', id: 'probe', method: 'server/discover', params: {} },
+    { jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'prüfung', version: '1' } } },
+    { jsonrpc: '2.0', method: 'notifications/initialized' },
+    { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+    { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'setup_status', arguments: {} } },
+    { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'setup_initialize', arguments: {} } },
+  ];
+  const input = 'not json\n' + requests.map(request => JSON.stringify(request) + '\n').join('');
+  // Windows fills in missing variables, so every place where uv is searched points to an empty folder.
+  const places = ['PATH', 'LOCALAPPDATA', 'USERPROFILE', 'APPDATA', 'HOME'];
+  const env = Object.fromEntries([
+    ...Object.entries(process.env).filter(([name]) => !places.includes(name.toUpperCase())),
+    ...places.map(name => [name, path.join(root, 'leer')]),
+  ]);
+  for (const [uvPath, text] of [['', /fehlt/], [path.join(root, 'nicht da.exe'), /Leere das Feld/]]) {
+    const run = spawnSync(process.execPath, [path.join(__dirname, 'launch.cjs'), '--uv', uvPath, '--connection-dir', connection],
+      { input, env, encoding: 'utf8', timeout: 20000 });
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stderr, /winget install --id astral-sh\.uv -e/);
+    const replies = new Map(run.stdout.trim().split('\n').map(line => JSON.parse(line)).map(reply => [reply.id, reply]));
+    assert.deepEqual([...replies.keys()], ['probe', 0, 1, 2, 3]);
+    assert.equal(replies.get('probe').error.code, -32601);
+    assert.equal(replies.get(0).result.protocolVersion, '2025-11-25');
+    assert.deepEqual(replies.get(1).result.tools.map(tool => tool.name), ['setup_status']);
+    const { content, structuredContent } = replies.get(2).result;
+    assert.match(content[0].text, text);
+    assert.equal(structuredContent.control.hint, content[0].text);
+    assert.equal(structuredContent.data.install_command, 'winget install --id astral-sh.uv -e');
+    assert.equal(replies.get(3).error.code, -32601);
+  }
 });
 test('rejects missing, duplicated, unknown, relative and wrong-kind paths', () => {
   for (const args of [[], ['--uv', uv], [...argv, '--uv', uv], [...argv, '--extra', 'x'], ['--uv', 'relative', '--connection-dir', connection], ['--uv', connection, '--connection-dir', connection], ['--uv', uv, '--connection-dir', uv]]) {
@@ -168,7 +202,7 @@ test('launcher waits for child close (not exit) so stdout/stderr drain completel
 test('argumentsFor strips outer Unicode Bidi wrappers and rejects embedded Bidi controls', () => {
   assert.equal(stripBidiControls('\u2066C:\\Citavi\\Test\u2069'), 'C:\\Citavi\\Test');
   assert.equal(stripBidiControls('\u061cC:\\Citavi\\Test\u061c'), 'C:\\Citavi\\Test');
-  assert.throws(() => stripBidiControls('C:\\Citavi\\\u2066Test'), /bidirectional/i);
+  assert.throws(() => stripBidiControls('C:\\Citavi\\\u2066Test'), /unsichtbare Steuerzeichen/);
   const wrappedConn = '\u2066' + connection + '\u2069';
   const wrappedUv = '\u2068' + uv + '\u2069';
   const wrappedTs = '\u2068all-readonly,write\u2069';
@@ -178,6 +212,6 @@ test('argumentsFor strips outer Unicode Bidi wrappers and rejects embedded Bidi 
   assert.equal(res.toolsets, 'all-readonly,write');
   assert.throws(
     () => argumentsFor(['--uv', uv, '--connection-dir', connection.slice(0, 3) + '\u2068' + connection.slice(3)], root),
-    /bidirectional/i,
+    /unsichtbare Steuerzeichen/,
   );
 });

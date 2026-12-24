@@ -1,0 +1,45 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: false
+      - name: Umgebung aus der Sperrdatei
+        run: uv sync --locked --python 3.12
+      - name: Python-Tests
+        run: uv run --no-sync python -B tools/test_parallel.py -v
+      - name: Tests des Desktop-Pakets
+        run: uv run --no-sync python -B desktop/test_desktop.py -v
+      - name: Tests des Startprogramms
+        run: node desktop/test_launch.cjs
+      - name: Werkzeugverzeichnis
+        run: uv run --no-sync python -B tools/document_tools.py --check
+      - name: Prüfung auf private Daten
+        run: uv run --no-sync python -B tools/pruefe_privatdaten.py
+      # Der Bau schreibt die Manifeste neu. Danach darf sich keine Datei unterscheiden.
+      - name: Paketbau
+        run: uv run --no-sync python -B tools/build.py --output "$env:RUNNER_TEMP\citavi-bridge.mcpb"
+      - name: Manifeste aktuell
+        run: git diff --exit-code

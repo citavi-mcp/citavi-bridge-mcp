@@ -5,6 +5,7 @@ import asyncio
 import json
 import re
 from pathlib import Path
+import sys
 import threading
 
 from mcp.server import MCPServer
@@ -15,14 +16,14 @@ from . import __version__
 from .citability import check_citability as run_citability_check
 from .client import FileClient
 from .config import BRIDGE_TAG, Config
-from .hints import hint_for_code
+from .hints import PLAIN_LANGUAGE, hint_for_code
 from .index import ALLOWED_LIST_FULL_FILTERS, INDEX_SCHEMA_VERSION, SnapshotIndex, missing_index
 from .project_check import run_project_check
 from .provenance import compact_code, loaded_code
 from .safety import BridgeError, format_error_envelope
 from . import pdf_index
 from .tools import Tools, invoke, invoke_offline, write_guidance
-from .toolsets import INDEX_TOOLSETS, parse_toolsets
+from .toolsets import INDEX_TOOLSETS, resolve_toolsets
 from .write_proposals import (
     ATTACHMENT_ONLY_TYPES,
     IMPORT_REFERENCE_TYPES,
@@ -661,12 +662,9 @@ def create_server(
     code = loaded_code()
     code_compact = compact_code(code)
 
-    if isinstance(toolsets, str):
-        active_toolsets = parse_toolsets(toolsets)
-    elif toolsets is None:
-        active_toolsets = parse_toolsets(None)
-    else:
-        active_toolsets = parse_toolsets(",".join(toolsets))
+    active_toolsets, toolsets_warning = resolve_toolsets(toolsets)
+    if toolsets_warning:
+        print("Citavi Bridge: " + toolsets_warning, file=sys.stderr)
 
     if write_mode not in ("readonly", "LocalReadOnly") and write_mode not in ALLOWED_WRITE_MODES:
         raise BridgeError("write-mode-not-authorized")
@@ -772,7 +770,10 @@ def create_server(
         "data.rebaseline_job.state=completed abfragen und write_ready prüfen. "
         "2) Schreibablauf: Mehrere Aenderungen (Felder, Zeitschriften/Reihen, Personen, neue Metadaten-Titel, "
         "Kategorien/Gruppen/Schlagwoerter) moeglichst in EINEM Plan ueber prepare_composite_plan (bis 15 Schritte) "
-        "buendeln -> menschliche Pruefung -> apply_write_plan -> separates save_project (1 Klick deckt apply + save "
+        "buendeln -> der Person kurz sagen, was sich aendert -> apply_write_plan -> separates save_project. "
+        "Bei apply_write_plan zeigt das Brueckenfenster alle alten und neuen Werte und wartet hoechstens zwei Minuten auf den Klick "
+        "der Person auf Anwenden. Kuendige das vorher an. Bei user-declined wurde nichts geaendert: nicht wiederholen, sondern "
+        "nachfragen. Auch ein Neuabgleich mit Abweichungen fragt im Fenster nach. (Eine Freigabe deckt apply + save "
         "desselben Plans ab; 24h-Archivanker gilt fuer verkettete Plaene; nach plan-rolled-back-clean bleibt die "
         "Baseline ohne neuen Abgleich erhalten; Gesamt-Undo ueber undo-composite). "
         "3) Typisierte Werkzeuge: prepare_field_edits, prepare_replace_reference_persons, prepare_merge_persons, "
@@ -787,13 +788,18 @@ def create_server(
         instructions=(
             f"Citavi Bridge MCP v{__version__} (Makro {BRIDGE_TAG}, Index-Schema {INDEX_SCHEMA_VERSION}): "
             "Zugriff auf genau ein konfiguriertes Citavi-Projekt. "
+            + PLAIN_LANGUAGE +
             "Zuerst bridge_status aufrufen (zeigt Sitzung, Schreibfreigabe, last_checkbox_reset_reason, "
-            "Rebaseline-Bedarf und Index-Alter). Bei veraltetem Index oder Schema-Wechsel zuerst sync_index ausfuehren. "
+            "Bedarf für einen Neuabgleich und Index-Alter). Bei veraltetem Index oder Schema-Wechsel zuerst sync_index ausfuehren. "
             "get_field nur mit IDs aus list_references verwenden. "
             "Bei outcome='failed-or-unknown' niemals automatisch wiederholen, sondern den Nutzer informieren. "
             "Bei outcome='rejected-before-mutation' (safe_to_retry_after_fix=true) wurde nichts veraendert und die "
             "Schreibfreigabe bleibt bestehen: Ursache beheben und direkt erneut versuchen. "
             + write_clause
+            + ("" if len(active_toolsets) > 1 else
+               "Nur die Grundwerkzeuge (core) sind aktiv. Braucht eine Frage Suche, Dubletten oder Prueflisten, sage der Person: "
+               "In den Einstellungen der Erweiterung im Feld «Werkzeuggruppen (optional)» search,analysis eintragen und die "
+               "Erweiterung aus- und wieder einschalten. ")
             + "Optionale Analyse-Tools (je nach aktivem Toolset): list_word_placeholders (rein lesend fuer "
             "Citavi-Platzhalter inkl. Fussnoten), plan_chapter_category_diff (Differenz aus Word-Gliederung und Index), "
             "audit_dissertation_checklist und audit_citation_readiness. "
@@ -809,6 +815,7 @@ def create_server(
     invoke_lock = threading.Lock()
     annotations = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=False, openWorldHint=False)
     local_artifacts = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)
+    external_lookup = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=False, openWorldHint=True)
 
     def _get_index() -> SnapshotIndex:
         if resolved_index_path is None:
@@ -1058,11 +1065,13 @@ def create_server(
         ctrl = payload["control"]
         if tool_name == "bridge_status":
             if ctrl.get("live_status_pending"):
-                ctrl.update(write_ready=False, next_step="Neuabgleich läuft. Warte auf den Abschluss unter data.rebaseline_job in bridge_status.")
+                ctrl.update(write_ready=False, next_step="Neuabgleich läuft. Bei Abweichungen wartet das Brückenfenster auf eine Bestätigung. Warte auf den Abschluss unter data.rebaseline_job in bridge_status.")
             elif ctrl.get("outcome") != "success" or ctrl.get("adapter_read_only", True):
                 ctrl.update(write_guidance(ctrl, True))
             else:
                 ctrl.update(write_guidance(ctrl, False, missing=ctrl.get("safety_missing", True)))
+            if toolsets_warning:
+                ctrl["toolsets_warning"] = toolsets_warning
         payload["control"]["adapter_code"] = code if include_module_hashes else code_compact
         return result(payload)
 
@@ -1233,7 +1242,7 @@ def create_server(
             offset: StrictInt = 0,
             source: StrictStr = "index",
         ) -> CallToolResult:
-            """Listet Projektentitaeten (persons, periodicals, publishers, seriesTitles, groups, keywords, tasks, savedSearches, referenceLinks) aus dem Index ('index', offline) oder live ueber die Bruecke ('live')."""
+            """Listet Projektentitaeten (persons, periodicals, publishers, seriesTitles, groups, keywords, tasks, referenceLinks) aus dem Index ('index', offline) oder live ueber die Bruecke ('live'). savedSearches gibt es nur mit source='live'."""
             if source == "live":
                 return await call("list_project_entities_live", kind=kind, query=query, offset=offset, limit=limit)
             if source == "index":
@@ -1254,7 +1263,7 @@ def create_server(
             limit: StrictInt = 500,
             save_name: StrictStr | None = None,
         ) -> CallToolResult:
-            """Exportiert ausgewaehlte oder alle indizierten Titel als BibTeX (100% offline aus dem Snapshot-Index; optional zusaetzlich als nicht-ueberschreibende .bib-Datei)."""
+            """Exportiert ausgewaehlte oder alle indizierten Titel bis limit (1–5000) als BibTeX. truncated=true meldet einen gekuerzten Export, total die Gesamtzahl (100% offline aus dem Snapshot-Index; optional zusaetzlich als nicht-ueberschreibende .bib-Datei)."""
             return await call_offline(
                 lambda: _get_index().export_bibtex(reference_ids=reference_ids, limit=limit, save_name=save_name)
             )
@@ -1265,7 +1274,7 @@ def create_server(
             limit: StrictInt = 500,
             save_name: StrictStr | None = None,
         ) -> CallToolResult:
-            """Exportiert ausgewaehlte oder alle indizierten Titel im CSL-JSON-1.0-Format (100% offline aus dem Snapshot-Index; optional zusaetzlich als nicht-ueberschreibende .csl.json-Datei)."""
+            """Exportiert ausgewaehlte oder alle indizierten Titel bis limit (1–5000) im CSL-JSON-1.0-Format. truncated=true meldet einen gekuerzten Export, total die Gesamtzahl (100% offline aus dem Snapshot-Index; optional zusaetzlich als nicht-ueberschreibende .csl.json-Datei)."""
             return await call_offline(
                 lambda: _get_index().export_csl_json(reference_ids=reference_ids, limit=limit, save_name=save_name)
             )
@@ -1342,7 +1351,7 @@ def create_server(
         ) -> CallToolResult:
             """Listet Aufgaben aus dem Snapshot-Index ('index', offline) oder live ueber die Citavi-Bruecke ('live')."""
             if source == "live":
-                return await call("list_project_entities_live", kind="tasks", offset=offset, limit=limit)
+                return await call("list_project_entities_live", kind="tasks", query=query, offset=offset, limit=limit)
             if source == "index":
                 return await call_offline(lambda: _get_index().list_entities("tasks", query=query, limit=limit, offset=offset))
             return await call_offline(lambda: (_ for _ in ()).throw(BridgeError("invalid-data-source")))
@@ -1356,7 +1365,7 @@ def create_server(
         ) -> CallToolResult:
             """Listet Titelverknuepfungen (EntityLinks) aus dem Snapshot-Index ('index', offline) oder live ueber die Bruecke ('live')."""
             if source == "live":
-                return await call("list_project_entities_live", kind="referenceLinks", offset=offset, limit=limit)
+                return await call("list_project_entities_live", kind="referenceLinks", query=query, offset=offset, limit=limit)
             if source == "index":
                 return await call_offline(lambda: _get_index().list_entities("referenceLinks", query=query, limit=limit, offset=offset))
             return await call_offline(lambda: (_ for _ in ()).throw(BridgeError("invalid-data-source")))
@@ -1382,7 +1391,7 @@ def create_server(
             reference_id: StrictStr | None = None,
             limit: StrictInt = 100,
         ) -> CallToolResult:
-            """Findet Dublettenkandidaten rein lesend — entweder O(N) im lokalen Index ('index', offline) oder live ueber Citavis ReferenceDuplicateComparer ('live'). Fuehrt niemals automatisch zusammen."""
+            """Findet Dublettenkandidaten rein lesend — entweder O(N) im lokalen Index ('index', offline) oder live ueber Citavis ReferenceDuplicateComparer ('live'). Fuehrt niemals automatisch zusammen. Im Index: coverage_complete=false und unreadable_identifiers nennen DOI und ISBN, die nicht lesbar sind und beim Vergleich fehlen."""
             if source == "live":
                 return await call("find_citavi_duplicates_live", reference_id=reference_id, limit=limit)
             if source == "index":
@@ -1407,7 +1416,7 @@ def create_server(
             reference_id: StrictStr = "", footnote_id: StrictStr = "", footnote_number: StrictInt | None = None,
             footnotes_only: StrictBool = False, limit: StrictInt = 100, offset: StrictInt = 0,
         ) -> CallToolResult:
-            """Liest die genannte lokale DOCX auch außerhalb von Inputs. Filter vor Paginierung nach Titel-ID, Fussnoten-ID oder sichtbarer dezimaler Nummer. Gelöschte und wegverschobene Verweise entfallen. ignored_notes zählt Einträge ohne eindeutigen aktiven Verweis. Bei seitenweiser Nummerierung ist die Nummer unbekannt. limit 1–500, offset ab 0. Listet Citavi-Platzhalter aus einer Word-.docx-Datei (Haupttext, Fussnoten, Endnoten) mit Kapitelpfad, Fussnoten-ID, Titel-ID, Praefix, Seitenangabe und Nachsatz (Suffix)."""
+            """Liest die genannte lokale DOCX auch außerhalb von Inputs. Filter vor Paginierung nach Titel-ID, Fussnoten-ID oder sichtbarer dezimaler Nummer. Gelöschte und wegverschobene Verweise entfallen. ignored_notes zählt Einträge ohne eindeutigen aktiven Verweis, uncovered_citations nennt Fundstellen mit nicht ausgewerteten Zitaten, etwa in Textfeldern. Bei seitenweiser Nummerierung ist die Nummer unbekannt. limit 1–500, offset ab 0. Listet Citavi-Platzhalter aus einer Word-.docx-Datei (Haupttext, Fussnoten, Endnoten) mit Kapitelpfad, Fussnoten-ID, Titel-ID, Praefix, Seitenangabe und Nachsatz (Suffix)."""
             return await call(
                 "list_word_placeholders",
                 word_path=word_path,
@@ -1422,7 +1431,7 @@ def create_server(
             word_path: StrictStr,
             max_level: StrictInt = 3,
         ) -> CallToolResult:
-            """Liest die genannte lokale DOCX auch außerhalb von Inputs. Berechnet die Differenz zwischen der Word-Gliederung (inkl. Fussnoten-Platzhaltern) und dem aktuellen Citavi-Kategorienbaum (fehlende Kategorien sowie neu zuzuordnende/zu entfernende Titel-Kategorien)."""
+            """Liest die genannte lokale DOCX auch außerhalb von Inputs. Berechnet die Differenz zwischen der Word-Gliederung (inkl. Fussnoten-Platzhaltern) und dem aktuellen Citavi-Kategorienbaum (fehlende Kategorien sowie neu zuzuordnende/zu entfernende Titel-Kategorien). Die Word-Datei muss zum verbundenen Projekt gehören. uncovered_citations nennt nicht ausgewertete Zitate, etwa in Textfeldern, unresolved_references Titel ohne eindeutige Zuordnung im Index. removals_withheld=true: Wegen solcher Lücken wird kein Entfernen vorgeschlagen. Die heutigen Zuordnungen stammen aus dem Index. Fehlt er, endet der Aufruf mit index-not-built. Sein Alter steht in index_age_seconds und index_stale_warning."""
             return await call(
                 "plan_chapter_category_diff",
                 word_path=word_path,
@@ -1446,7 +1455,7 @@ def create_server(
             """Liest den aktiven Zitationsstil und bekannte Zitationsstile live aus dem gebundenen Citavi-Projekt."""
             return await call("get_citation_style", limit=limit)
 
-        @register("lookup_identifier")
+        @register("lookup_identifier", tool_annotations=external_lookup)
         async def lookup_identifier(
             identifier: StrictStr,
             identifier_type: StrictStr | None = None,
@@ -1473,7 +1482,7 @@ def create_server(
             trigger_cache: StrictBool = True,
             allow_linked: StrictBool = False,
         ) -> CallToolResult:
-            """Erfordert die lokale Freigabe „PDF-Inhalte freigeben“. Exportiert einen Anhang (bei uncached Cloud-PDFs optional mit CacheAsync-Download) in eine neue lokale Datei im Ausgabeordner (ueberschreibt nie)."""
+            """Erfordert die Freigabe der PDF-Inhalte im Brückenfenster. Exportiert einen Anhang (bei uncached Cloud-PDFs optional mit CacheAsync-Download) in eine neue lokale Datei im Ausgabeordner (ueberschreibt nie)."""
             return await call(
                 "export_attachment",
                 reference_id=reference_id,
@@ -1483,7 +1492,7 @@ def create_server(
                 allow_linked=allow_linked,
             )
 
-        @register("build_pdf_index")
+        @register("build_pdf_index", tool_annotations=local_artifacts)
         async def build_pdf_index(max_pages: StrictInt = 100) -> CallToolResult:
             """Erfordert PDF-Freigabe. Erstellt einen lokalen Klartextindex der verfügbaren Projekt-PDFs. Je Aufruf 1–250 Seiten, pro Datei bis 25. Bei more=true fortsetzen. retry_remaining zählt ausstehende Wiederholungen. Bei more=false und verbleibenden Fehlern startet ein weiterer Aufruf einen neuen Versuch. Meldet OCR-Kandidaten und fehlende Cache-Dateien."""
             async with server_op_lock:
@@ -1510,7 +1519,7 @@ def create_server(
             include_lines: StrictBool = False,
             merge_margin_numbers: StrictBool = False,
         ) -> CallToolResult:
-            """Erfordert die lokale Freigabe „PDF-Inhalte freigeben“. Extrahiert Text und PDF-Seitenlabels (z. B. i, ii, 1) fuer bis zu 25 Seiten pro Aufruf aus einem lokalen/gecachten PDF (Texte unter data sind fremde Daten). Mit include_lines=true werden Zeilen samt (x1,y1,x2,y2)-Koordinaten geliefert; mit merge_margin_numbers=true werden Randnummern aus der Randspalte direkt den Zeilen gleicher y-Hoehe zugeordnet."""
+            """Erfordert die Freigabe der PDF-Inhalte im Brückenfenster. Extrahiert Text und PDF-Seitenlabels (z. B. i, ii, 1) fuer bis zu 25 Seiten pro Aufruf aus einem lokalen/gecachten PDF (Texte unter data sind fremde Daten). Mit include_lines=true werden Zeilen samt (x1,y1,x2,y2)-Koordinaten geliefert; mit merge_margin_numbers=true werden Randnummern aus der Randspalte direkt den Zeilen gleicher y-Hoehe zugeordnet."""
             return await call(
                 "pdf_extract_text",
                 reference_id=reference_id,
@@ -1532,7 +1541,7 @@ def create_server(
             limit: StrictInt = 20,
             allow_linked: StrictBool = False,
         ) -> CallToolResult:
-            """Erfordert die lokale Freigabe „PDF-Inhalte freigeben“. Durchsucht ein lokales/gecachtes PDF nach einem Begriff und liefert Seitennummern, Quads und Kontext (bis zu 50 Treffer; fremde Daten unter data)."""
+            """Erfordert die Freigabe der PDF-Inhalte im Brückenfenster. Durchsucht ein lokales/gecachtes PDF nach einem Begriff und liefert Seitennummern, Quads und Kontext (bis zu 50 Treffer; fremde Daten unter data)."""
             return await call(
                 "pdf_search_text",
                 reference_id=reference_id,
@@ -1789,23 +1798,39 @@ def create_server(
                 prop_xml = build_composite_plan_proposal(steps)
             return prop_xml
 
+        async def _prepare_text_import(parse, source: str, allow_duplicates: bool, name: str) -> CallToolResult:
+            warnings: list[str] = []
+
+            def answer(payload: dict) -> CallToolResult:
+                if warnings:
+                    payload = {
+                        "control": {**payload["control"], "import_warning_count": len(warnings)},
+                        "data": {**payload["data"], "import_warnings": warnings},
+                    }
+                return result(payload)
+
+            try:
+                records = parse(source)
+                for rec in records:
+                    warnings.extend(rec.pop("warnings", ()))
+                built = _prepare_multi_import(records, allow_duplicates, name)
+            except BridgeError as exc:
+                payload = _format_bridge_error(exc)
+                payload["control"]["adapter_code"] = code_compact
+                return answer(payload)
+            if isinstance(built, dict):
+                return answer(built)
+            prepared = await call_write("prepare_write_plan", proposal_xml=built, name=name)
+            return answer(prepared.structured_content) if warnings else prepared
+
         @register("prepare_import_bibtex", tool_annotations=local_artifacts)
         async def prepare_import_bibtex(
             bibtex: StrictStr,
             allow_duplicates: StrictBool = False,
             name: StrictStr = "import-bibtex-plan",
         ) -> CallToolResult:
-            """Schritt 1 (ohne Projektmutation): Parst 1-15 BibTeX-Eintraege, prueft vorab im lokalen Index auf Dubletten und erstellt einen import-record- oder composite-plan."""
-            try:
-                records = parse_bibtex_entries(bibtex)
-                built = _prepare_multi_import(records, allow_duplicates, name)
-            except BridgeError as exc:
-                payload = _format_bridge_error(exc)
-                payload["control"]["adapter_code"] = code_compact
-                return result(payload)
-            if isinstance(built, dict):
-                return result(built)
-            return await call_write("prepare_write_plan", proposal_xml=built, name=name)
+            """Schritt 1 (ohne Projektmutation): Parst 1-15 BibTeX-Eintraege, prueft vorab im lokalen Index auf Dubletten und erstellt einen import-record- oder composite-plan. data.import_warnings nennt nicht uebernommene Felder und unklare Angaben; vor dem Anwenden dem Nutzer zeigen."""
+            return await _prepare_text_import(parse_bibtex_entries, bibtex, allow_duplicates, name)
 
         @register("prepare_import_csl_json", tool_annotations=local_artifacts)
         async def prepare_import_csl_json(
@@ -1813,17 +1838,8 @@ def create_server(
             allow_duplicates: StrictBool = False,
             name: StrictStr = "import-csl-plan",
         ) -> CallToolResult:
-            """Schritt 1 (ohne Projektmutation): Parst 1-15 CSL-JSON-Eintraege, prueft vorab im lokalen Index auf Dubletten und erstellt einen import-record- oder composite-plan."""
-            try:
-                records = parse_csl_json_entries(csl_json)
-                built = _prepare_multi_import(records, allow_duplicates, name)
-            except BridgeError as exc:
-                payload = _format_bridge_error(exc)
-                payload["control"]["adapter_code"] = code_compact
-                return result(payload)
-            if isinstance(built, dict):
-                return result(built)
-            return await call_write("prepare_write_plan", proposal_xml=built, name=name)
+            """Schritt 1 (ohne Projektmutation): Parst 1-15 CSL-JSON-Eintraege, prueft vorab im lokalen Index auf Dubletten und erstellt einen import-record- oder composite-plan. data.import_warnings nennt nicht uebernommene Felder und unklare Angaben; vor dem Anwenden dem Nutzer zeigen."""
+            return await _prepare_text_import(parse_csl_json_entries, csl_json, allow_duplicates, name)
 
         @register("prepare_attach_epub", tool_annotations=local_artifacts)
         async def prepare_attach_epub(
@@ -1928,12 +1944,12 @@ def create_server(
                 name,
             )
 
-        @register("run_pdf_import_batch", tool_annotations=local_artifacts)
+        @register("run_pdf_import_batch", tool_annotations=destructive_write)
         async def run_pdf_import_batch(
             items: list[dict],
             archive_evidence_path: StrictStr | None = None,
         ) -> CallToolResult:
-            """Item-Schema: describe_write_schemas(operation="run_pdf_import_batch"). Kein name pro Eintrag. pdf_notes mit PDF erlaubt. Alle SDK-Dokumenttypen mit existing_id und PDF, Neuanlage nur fuer new_reference_types. Verkettet 1 bis 10 import-record-Eintraege (inkl. PDF-Uploads) sequentiell als je eigenen geprueften prepare -> apply -> save Durchlauf auf frischem Snapshot (kein 'Plan-Ausgangsstand ist veraltet'). Bricht beim ersten Fehler sofort fail-closed ab und aktualisiert am Ende bei sauberem Stand automatisch den Snapshot-Index. Empfehlung: in Citavi 'Ganze Sitzung' aktivieren."""
+            """Item-Schema: describe_write_schemas(operation="run_pdf_import_batch"). Kein name pro Eintrag. pdf_notes mit PDF erlaubt. Alle SDK-Dokumenttypen mit existing_id und PDF, Neuanlage nur fuer new_reference_types. Verkettet 1 bis 10 import-record-Eintraege (inkl. PDF-Uploads) sequentiell als je eigenen geprueften prepare -> apply -> save Durchlauf auf frischem Snapshot (kein 'Plan-Ausgangsstand ist veraltet'). Bricht beim ersten Fehler sofort fail-closed ab und aktualisiert am Ende bei sauberem Stand automatisch den Snapshot-Index. Das Brueckenfenster zeigt alle Eintraege gemeinsam und fragt einmal; dafuer genuegt 'Bis zum Speichern'."""
             cur_w_auth, cur_w_mode = _current_write_state()
             if not cur_w_auth:
                 return result(
@@ -2045,6 +2061,8 @@ def create_server(
                         plan_path=plan_path,
                         expected_plan_sha256=plan_sha,
                         archive_evidence_path=ev_arg,
+                        # One question in the bridge window for everything that follows.
+                        **({"_following_imports": tuple(proposals[1:])} if idx == 0 and len(proposals) > 1 else {}),
                     )
                     app_sc = getattr(app_res, "structured_content", None) or getattr(app_res, "structuredContent", None) or {}
                     app_ctrl = app_sc.get("control", {})
@@ -2114,7 +2132,8 @@ def create_server(
                     "adapter_read_only": not final_auth,
                     "adapter_code": code_compact,
                     "project_mutated": any_mutation_attempted,
-                    "safe_to_retry_after_fix": (not any_mutation_attempted) and overall_outcome == "rejected-before-mutation",
+                    "safe_to_retry_after_fix": (not any_mutation_attempted) and overall_outcome == "rejected-before-mutation"
+                    and last_code != "user-declined",
                     "remoteVerified": False,
                 }
                 if final_auth:
@@ -2200,7 +2219,7 @@ def create_server(
             allow_duplicate: StrictBool = False,
             name: StrictStr = "knowledge-item-plan",
         ) -> CallToolResult:
-            """Schritt 1 (ohne Projektmutation): Erstellt einen Schreibplan fuer ein neues Zitat ('quotation' mit reference_id) oder einen eigenen Gedanken ('thought')."""
+            """Schritt 1 (ohne Projektmutation): Erstellt einen Schreibplan fuer ein neues Zitat ('quotation' mit reference_id) oder einen eigenen Gedanken ('thought', ohne page_range)."""
             return await call_prepare_typed(
                 lambda: build_create_knowledge_item_proposal(
                     kind=kind,
@@ -2316,7 +2335,7 @@ def create_server(
             assigned_to: StrictStr = "",
             name: StrictStr = "add-task-plan",
         ) -> CallToolResult:
-            """Schritt 1 (ohne Projektmutation): Erstellt einen Schreibplan fuer eine neue Citavi-Aufgabe (optional an reference_id gebunden; importance: Low|Middle|High, state: NotStarted|Started|Advanced|Done)."""
+            """Schritt 1 (ohne Projektmutation): Erstellt einen Schreibplan fuer eine neue Citavi-Aufgabe (optional an reference_id gebunden; due_date: JJJJ-MM-TT; importance: Low|Middle|High, state: NotStarted|Started|Advanced|Done)."""
             return await call_prepare_typed(
                 lambda: build_add_task_proposal(
                     task_name,
@@ -2454,7 +2473,7 @@ def create_server(
 
         @register("create_archive", tool_annotations=local_artifacts)
         async def create_archive() -> CallToolResult:
-            """Erfordert die lokale Freigabe „PDF-Inhalte freigeben“. Erstellt ueber die laufende Citavi-Bruecke eine frische .ctv6archive-Sicherung im Inputs-Ordner (erfordert Schreibfreigabe in Citavi; veraendert das Projekt nicht und lässt die Schreibfreigabe bestehen)."""
+            """Erfordert die Freigabe der PDF-Inhalte im Brückenfenster. Erstellt ueber die laufende Citavi-Bruecke eine frische .ctv6archive-Sicherung im Inputs-Ordner (erfordert Schreibfreigabe in Citavi; veraendert das Projekt nicht und lässt die Schreibfreigabe bestehen)."""
             return await call_write("create_archive")
 
         @register("verify_archive_evidence", tool_annotations=local_artifacts)
@@ -2492,7 +2511,7 @@ def create_server(
             expected_plan_sha256: StrictStr,
             archive_evidence_path: StrictStr | None = None,
         ) -> CallToolResult:
-            """Schritt 2: Wendet einen geprueften Schreibplan exakt nach SHA-256-Pruefung an (inkl. kontrollierter Loeschplaene wie remove-attachment oder merge-persons mit delete_empty_source=true). expected_plan_sha256 ist der SHA-256 des kanonischen <writePlan>-XML-Elements (exakt wie von prepare_write_plan.data.plan_sha256 geliefert, NICHT der rohe Datei-SHA-256 auf Disk). Im Cloud-Modus genuegt fuer nicht-loeschende Plaene ein aktiver <24h-Archivanker aus rebaseline_write_state (archive_evidence_path kann dann weggelassen werden); remove-attachment erfordert stets einen frischen, exakten archive_evidence_path des aktuellen Standes. Erfordert manuelle Schreibfreigabe in Citavi (bleibt fuer das anschliessende save_project erhalten). Bei outcome='rejected-before-mutation' wurde nichts geaendert und darf nach Behebung sicher wiederholt werden; bei outcome='failed-or-unknown' niemals automatisch wiederholen."""
+            """Schritt 2: Wendet einen geprueften Schreibplan exakt nach SHA-256-Pruefung an (inkl. kontrollierter Loeschplaene wie remove-attachment oder merge-persons mit delete_empty_source=true). expected_plan_sha256 ist der SHA-256 des kanonischen <writePlan>-XML-Elements (exakt wie von prepare_write_plan.data.plan_sha256 geliefert, NICHT der rohe Datei-SHA-256 auf Disk). Im Cloud-Modus genuegt fuer nicht-loeschende Plaene ein aktiver <24h-Archivanker aus rebaseline_write_state (archive_evidence_path kann dann weggelassen werden); remove-attachment erfordert stets einen frischen, exakten archive_evidence_path des aktuellen Standes. Erfordert manuelle Schreibfreigabe in Citavi (bleibt fuer das anschliessende save_project erhalten). Das Brueckenfenster zeigt den ganzen Plan und wartet bis zu zwei Minuten auf die Bestaetigung der Person; der Aufruf dauert so lange. code='user-declined' heisst nicht bestaetigt: nichts geaendert, nicht wiederholen, nachfragen. Bei outcome='rejected-before-mutation' wurde nichts geaendert und darf nach Behebung sicher wiederholt werden; bei outcome='failed-or-unknown' niemals automatisch wiederholen."""
             return await call_write(
                 "apply_write_plan",
                 plan_path=plan_path,
@@ -2500,7 +2519,7 @@ def create_server(
                 archive_evidence_path=archive_evidence_path,
             )
 
-        @register("save_project", tool_annotations=local_artifacts)
+        @register("save_project", tool_annotations=destructive_write)
         async def save_project(
             plan_sha256: StrictStr,
             archive_evidence_path: StrictStr | None = None,
@@ -2534,13 +2553,13 @@ def create_server(
             """Sicherheitsabgleich gegen den letzten gespeicherten Planstand (ohne Projektmutation und ohne Schreibfreigabe; exportiert einen lokalen Snapshot). Meldet bei Planabweichung outcome='rejected-before-mutation' (code='plan-drift-detected') mit abweichenden Titel-IDs, Feldern, metadata_only und weiteren betroffenen Abschnitten unter data.drift.changed_sections. Links enthalten parent_id, before und after. Nach Prüfung bei Bedarf rebaseline_write_state starten und den Abschluss mit bridge_status prüfen."""
             return await call_write("compare_write_state")
 
-        @register("rebaseline_write_state", tool_annotations=local_artifacts)
+        @register("rebaseline_write_state", tool_annotations=destructive_write)
         async def rebaseline_write_state(
             archive_evidence_path: StrictStr | None = None,
             clear_permanent_save_block: StrictBool = False,
             keep_previous_archives: StrictInt = 1,
         ) -> CallToolResult:
-            """Archivgepruefter Neuabgleich nach manueller Zwischenarbeit in Citavi (erfordert manuelle Schreibfreigabe). Ohne archive_evidence_path startet ein Hintergrundauftrag mit job_id und state=running. Aeltere automatische .ctv6archive-Sicherungen desselben Projekts jenseits von keep_previous_archives (Standard: 1, Bereich 0..10) werden bei Erfolg endgueltig geloescht (nicht in den Papierkorb); manuell benannte, neuere und projektfremde Archive werden nie angefasst. Die Startantwort nennt betroffene Dateien unter data.archives_to_prune_on_success; Ergebnis und Audit-Ereignis rebaseline-result nennen geloeschte Dateinamen unter pruned_old_archives. PDF-Inhalte für die Sicherung freigeben. Mit bridge_status data.rebaseline_job bis completed oder failed abfragen. Bei interrupted zuerst den Stand prüfen. Mit clear_permanent_save_block=true kann eine gepruefte Dauersperre aufgehoben werden."""
+            """Archivgepruefter Neuabgleich nach manueller Zwischenarbeit in Citavi (erfordert manuelle Schreibfreigabe). Ohne archive_evidence_path startet ein Hintergrundauftrag mit job_id und state=running. Aeltere automatische .ctv6archive-Sicherungen desselben Projekts jenseits von keep_previous_archives (Standard: 1, Bereich 0..10) werden bei Erfolg endgueltig geloescht (nicht in den Papierkorb); manuell benannte, neuere und projektfremde Archive werden nie angefasst. Die Startantwort nennt betroffene Dateien unter data.archives_to_prune_on_success; Ergebnis und Audit-Ereignis rebaseline-result nennen geloeschte Dateinamen unter pruned_old_archives. PDF-Inhalte für die Sicherung freigeben. Mit bridge_status data.rebaseline_job bis completed oder failed abfragen. Bei interrupted zuerst den Stand prüfen. Mit clear_permanent_save_block=true kann eine gepruefte Dauersperre aufgehoben werden. Bei Abweichungen oder einer Dauersperre fragt das Brueckenfenster nach; code='user-declined' heisst nicht bestaetigt."""
             return await call_write(
                 "rebaseline_write_state",
                 archive_evidence_path=archive_evidence_path,
@@ -2554,6 +2573,8 @@ def create_server(
             """Zeigt die aktuelle Projektbindung (project_name, cloud_id, write_mode, Verbindungsordner und aktive Toolsets) - auch im Betriebsmodus."""
             payload = await asyncio.to_thread(lambda: setup_controller.status(verbose=verbose))
             payload["control"].setdefault("adapter_read_only", adapter_ro)
+            if toolsets_warning:
+                payload["control"]["toolsets_warning"] = toolsets_warning
             return result(payload)
 
         @register("setup_rebind", tool_annotations=local_artifacts)

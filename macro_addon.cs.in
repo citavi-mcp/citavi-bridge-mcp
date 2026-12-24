@@ -9,6 +9,11 @@ public static class CitaviPortableConnection {
         result.Append('\\',slashes*2);result.Append('"');return result.ToString();
     }
     static void Log(string path,string line){try{if(line!=null)System.IO.File.AppendAllText(path,line+System.Environment.NewLine,new System.Text.UTF8Encoding(false));}catch{}}
+    // Fixed lines written by bootstrap.py. A null entry marks the end of the stream.
+    static string Find(System.Collections.Generic.List<string> lines,string start) {
+        lock(lines)foreach(string line in lines)if(line!=null&&line.StartsWith(start,System.StringComparison.Ordinal))return line.Substring(start.Length);
+        return "";
+    }
     public static void Start(System.Windows.Forms.Form form,string token,string key,string session) {
         string baseTitle=string.IsNullOrWhiteSpace(form.Text)?"Citavi-Bruecke":form.Text;
         var view=(BridgeWindow)form.Tag;
@@ -31,21 +36,28 @@ public static class CitaviPortableConnection {
             var argv=new[]{"-B",Bootstrap,"--connection-dir",Connection,"--session",token,"--project-key",key,"--process-id",pid};
             var start=new System.Diagnostics.ProcessStartInfo(Python,string.Join(" ",System.Linq.Enumerable.Select(argv,Quote))) {
                 UseShellExecute=false,CreateNoWindow=true,WindowStyle=System.Diagnostics.ProcessWindowStyle.Hidden,
-                WorkingDirectory=System.IO.Path.GetDirectoryName(Bootstrap),RedirectStandardOutput=true,RedirectStandardError=true};
+                WorkingDirectory=System.IO.Path.GetDirectoryName(Bootstrap),RedirectStandardOutput=true,RedirectStandardError=true,
+                StandardOutputEncoding=System.Text.Encoding.UTF8,StandardErrorEncoding=System.Text.Encoding.UTF8};
             start.EnvironmentVariables["PYTHONDONTWRITEBYTECODE"]="1";start.EnvironmentVariables["PYTHONUTF8"]="1";
             child=new System.Diagnostics.Process {StartInfo=start};
+            string errorLog=System.IO.Path.Combine(logs,token+"-stderr.log");var errors=new System.Collections.Generic.List<string>();int waited=0;
             child.OutputDataReceived+=delegate(object sender,System.Diagnostics.DataReceivedEventArgs e){Log(System.IO.Path.Combine(logs,token+"-stdout.log"),e.Data);};
-            child.ErrorDataReceived+=delegate(object sender,System.Diagnostics.DataReceivedEventArgs e){Log(System.IO.Path.Combine(logs,token+"-stderr.log"),e.Data);};
+            child.ErrorDataReceived+=delegate(object sender,System.Diagnostics.DataReceivedEventArgs e){Log(errorLog,e.Data);lock(errors)errors.Add(e.Data);};
             if(!child.Start())throw new System.Exception("Python konnte nicht starten");child.BeginOutputReadLine();child.BeginErrorReadLine();
             poll.Tick+=delegate {
-                if(child.HasExited){poll.Stop();bool ok=child.ExitCode==0;
-                    form.Text=(ok?"Verbunden":"Fehler")+" - "+baseTitle;
-                    view.Connection(ok?"Verbunden":"Fehler",
-                        ok?"Bereit für Anfragen. Dieses Fenster offen lassen.":"Verbindung fehlgeschlagen. Siehe Sitzungsdetails.",
-                        !ok,ok?"":System.IO.Path.Combine(logs,token+"-stderr.log"));}
+                if(child.HasExited){bool ok=child.ExitCode==0;
+                    // The last lines can arrive shortly after the exit. Wait for them, but at most about three seconds.
+                    if(!ok){bool ended;lock(errors)ended=errors.Contains(null);if(!ended&&++waited<10)return;}
+                    poll.Stop();form.Text=(ok?"Verbunden":"Fehler")+" - "+baseTitle;
+                    if(ok){view.Connection("Verbunden","Bereit für Anfragen. Dieses Fenster offen lassen.");return;}
+                    string code=Find(errors,"Citavi activation failed: "),reason=Find(errors,"Kurz: "),action=Find(errors,"Hinweis: ");
+                    view.Connection("Fehler",(reason==""?"Die Python-Umgebung liess sich nicht starten.":reason)+" Öffne Details.",true,
+                        (action==""?"Bitte Claude, die Verbindung zu prüfen (setup_status). Am Projekt in Citavi wurde nichts geändert.":action)+
+                        "\r\n\r\nFehlercode\r\n"+(code==""?"python-start-failed":code)+"\r\n\r\nProtokoll\r\n"+errorLog);}
             };
             form.FormClosed+=delegate{poll.Stop();poll.Dispose();if(child!=null)child.Dispose();};
             poll.Start();
-        } catch(System.Exception ex){poll.Dispose();view.Connection("Fehler","Start fehlgeschlagen. Siehe Sitzungsdetails.",true,ex.Message);form.Text="Fehler - "+baseTitle;}
+        } catch(System.Exception ex){poll.Dispose();view.Connection("Fehler","Die Verbindung konnte nicht starten. Öffne Details.",true,
+            "Schliesse dieses Fenster und verbinde das Projekt erneut. Bleibt der Fehler, bitte Claude, die Verbindung zu prüfen (setup_status). Am Projekt in Citavi wurde nichts geändert.\r\n\r\nTechnische Meldung\r\n"+ex.Message);form.Text="Fehler - "+baseTitle;}
     }
 }

@@ -32,7 +32,7 @@ _SECONDARY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         r",?\s+(?:19|20)\d{2}[a-z]?(?:[,;:]\s*[^()]{1,30})?\)"
     )),
     ("secondary-phrase", re.compile(
-        r"(?i)\b(?:zitiert\s+nach|zit\.\s*nach|cited\s+in|quoted\s+in|nach\s+[A-Z][a-z]+|vgl\.\s+[A-Z]|cf\.\s+[A-Z]|see\s+also\s+[A-Z]|s\.\s*a\.\s+[A-Z])"
+        r"(?i)\b(?:zitiert\s+nach|zit\.\s*nach|cited\s+in|quoted\s+in|(?-i:[Nn]ach\s+[A-Z\u00C4\u00D6\u00DC][a-z\u00DF-\u00FF]+)|vgl\.\s+[A-Z]|cf\.\s+[A-Z]|see\s+also\s+[A-Z]|s\.\s*a\.\s+[A-Z])"
     )),
     ("et-al", re.compile(r"(?i)\bet\s+al\.")),
     ("superscript-footnote", re.compile(r"[A-Za-z\u00C0-\u024F\.\,\;\!\?][\u00B9\u00B2\u00B3\u2070\u2074-\u2079]{1,3}(?:\s|$)")),

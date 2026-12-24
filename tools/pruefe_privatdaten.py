@@ -14,6 +14,9 @@ FORBIDDEN = {'.ctv6', '.ctv6bak', '.ctv6archive', '.docx', '.pdf', '.ccs',
              '.exe', '.dll', '.pdb', '.zip', '.mcpb'}
 PRIVATE_NAMES = {'machine.json', 'activation.json', 'binding.json'}
 USER_PATH = re.compile(r'(?i)(?:[a-z]:[\\/]|/)(?:users|home)[\\/][^\s\\/"\'<>]+')
+EMAIL = re.compile(r'(?i)(?<![\w.%+/-])[\w.%+-]+@((?:[a-z0-9-]+\.)+[a-z]{2,})')
+# Reserved example domains and GitHub's noreply addresses belong to no person.
+PUBLIC_EMAIL_DOMAIN = re.compile(r'(?i)(?:^|\.)(?:example\.(?:com|net|org)|example|invalid|test|noreply\.github\.com)$')
 PROTOCOL_SUFFIXES = ('.snapshot.xml', '.snapshot.json', '.request.xml',
                      '.response.xml', '.claimed.xml', '.journal.xml')
 
@@ -73,7 +76,7 @@ def scan(root: Path, terms: tuple[str, ...] = ()) -> dict:
                 # modified screenshots must be reviewed before distribution.
                 if path.relative_to(root).as_posix() == 'docs/brueckenfenster.png':
                     import hashlib
-                    if hashlib.sha256(path.read_bytes()).hexdigest() != 'bf5fd21bc3872cdbd144e8688dc60ffd87e7c02bc806b8fc9175e800bbd996e3':
+                    if hashlib.sha256(path.read_bytes()).hexdigest() != 'e380ee5953fa4e41c00a6d107e0a46fba1f92cae926706d4cb3337d1af537e01':
                         report(path, 'unreviewed-ui-image')
                     continue
                 text = path.read_text(encoding='utf-8-sig')
@@ -83,6 +86,8 @@ def scan(root: Path, terms: tuple[str, ...] = ()) -> dict:
             for number, line in enumerate(text.splitlines(), 1):
                 if USER_PATH.search(line):
                     report(path, 'user-home-path', number)
+                if any(not PUBLIC_EMAIL_DOMAIN.search(domain) for domain in EMAIL.findall(line)):
+                    report(path, 'email-address', number)
                 if any(term in line.casefold() for term in terms):
                     report(path, 'private-search-term', number)
     return {'files_scanned': scanned, 'findings': len(findings), 'details': findings}

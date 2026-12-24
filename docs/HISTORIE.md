@@ -1,6 +1,46 @@
-# Frühere Versionen
+# Neuerungen und frühere Versionen
 
-Die folgenden Hinweise dokumentieren frühere Versionen. Für die aktuelle Installation siehe die [Startseite](../README.md).
+Zur Installation der aktuellen Version siehe die [Startseite](../README.md).
+
+## Neu in 1.1.0
+
+Diese Version ist mit automatischen Tests und den Citavi-Programmbibliotheken geprüft, aber noch nicht in einem laufenden Citavi. Probiere Änderungen zuerst mit einem Testprojekt aus.
+
+### Du bestätigst jede Änderung
+
+- Vor jedem Plan zeigt das Brückenfenster alle alten und neuen Werte und wartet auf deinen Klick auf **Anwenden**. Ohne Antwort ändert sich nichts. Bis zu zehn Importe erscheinen gemeinsam und brauchen eine Antwort.
+- Das Fenster fragt auch, bevor ein Neuabgleich Abweichungen übernimmt oder eine Speichersperre aufhebt.
+- Einen Plan mit doppelten oder unbekannten Angaben lehnt die Brücke ab, denn das Fenster könnte ihn nicht eindeutig zeigen.
+- Nach jedem Auftrag sagt es, ob etwas geändert wurde, und nennt bei einem Fehler den Grund.
+
+### Sicherer
+
+- Eine neue Verbindung zum Cloud-Original entsteht nur mit ausdrücklicher Zustimmung. Mit einer ungeprüften Citavi-Version bleibt Schreiben gesperrt, bis du es im Fenster bestätigst.
+- Ein gescheiterter Sammelplan wird ganz zurückgenommen. Nach einem gescheiterten Speichern bleibt Schreiben gesperrt, bis Citavi neu gestartet ist.
+- Die Rücknahme eines Imports löscht keine später angelegten Verknüpfungen. Sie nennt Personen, Verlage und Reihen, die im Projekt bleiben.
+- Der Abgleich mit der Sicherung prüft zusätzlich Textfelder, freie Felder und alle Angaben zu Personen.
+- Beim Wechsel des Projekts wird der alte PDF-Textindex gelöscht.
+
+### Genauer
+
+- Seitenangaben behalten ihre Zählart, Randnummern bleiben Randnummern.
+- BibTeX- und CSL-Importe melden, was sie nicht übernehmen. Exporte geben Dokumenttypen und Körperschaften richtig wieder und melden Kürzungen.
+- DOI und ISBN werden in allen üblichen Schreibweisen als dasselbe Werk erkannt.
+- Mehrspaltige PDF-Seiten liest die Suche Spalte für Spalte.
+- Der Kapitelvergleich nimmt nur die Word-Datei des verbundenen Projekts an. Textkörper gilt nicht mehr als Kapitel, und nicht ausgewertete Zitate werden genannt.
+- Fälligkeiten gelten nur als `JJJJ-MM-TT`.
+
+### Einfacher
+
+- Das Startfenster zeigt vorhandene Verbindungen zur Auswahl. Meldungen zu falschem Projekt oder Modus nennen den nächsten Schritt.
+- Die Installation prüft zuerst Schreibrechte und ob Citavi geschlossen ist. Fehlt uv, erklärt Claude, wie du es einrichtest.
+- Einstellungen und Fehlermeldungen der Erweiterung sind deutsch. Das Brückenfenster lässt sich mit der Tastatur bedienen und beachtet den hohen Kontrast von Windows.
+
+### Vor dem Update
+
+- Aktualisiere Add-on oder Makro und die Erweiterung gemeinsam. Unterschiedliche Versionen dürfen nicht schreiben. [So geht das Update](KI-EINRICHTUNG.md#update-und-hilfe)
+- Titel ohne Personen erhalten beim Export einen Zitierschlüssel aus der Körperschaft, etwa `Bundesgericht2024` statt `ref2024`. Prüfe LaTeX-Dokumente, die den alten Schlüssel verwenden.
+- Den PDF-Index liest `build_pdf_index` beim nächsten Aufruf neu ein.
 
 ## Änderungen in v0.9.0
 
@@ -16,7 +56,7 @@ Die Brücke vergleicht die Zuordnungszeilen eines Citavi-Exports anhand der erst
 
 ### Aufbewahrung
 
-Beim nächsten Start prüft die Brücke geschlossene Sitzungen desselben Projekts. Nach 48 Stunden entfernt sie nur erkannte XML-Exporte von Snapshots und Checkpoints einschließlich der Vorher- und Nachherstände beim Speichern. Die Frist gilt ab Sitzungsende und für jede einzelne Datei. Für 0.7.x und 0.8.x dient die letzte Änderung des geschlossenen Manifests als Zeitgrenze. Offene Aufträge, ungeklärte Versuche und aktuelle Planverweise verhindern das Aufräumen. Journale, Schreibpläne, Archive und Sicherheitsbelege bleiben erhalten. Wer einen Export dauerhaft braucht, kopiert ihn vor Ablauf der Frist aus dem Sitzungsordner.
+Beim nächsten Start prüft die Brücke geschlossene Sitzungen desselben Projekts. Nach 48 Stunden entfernt sie nur erkannte XML-Exporte von Snapshots und Checkpoints einschließlich der Vorher- und Nachherstände beim Speichern. Die Frist gilt ab Sitzungsende und für jede einzelne Datei. Für 0.7.x und 0.8.x dient die letzte Änderung des geschlossenen Manifests als Zeitgrenze. Offene Aufträge, ungeklärte Versuche und aktuelle Planverweise verhindern das Aufräumen. Journale, Schreibpläne, RIS-Exporte, exportierte Anhänge, Archive und Sicherheitsbelege bleiben erhalten. Fehlt das Manifest einer Sitzung, entfernt die Brücke dort nichts. Wer einen Export dauerhaft braucht, kopiert ihn vor Ablauf der Frist aus dem Sitzungsordner.
 
 ### Word lesen
 

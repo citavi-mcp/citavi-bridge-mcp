@@ -6,6 +6,12 @@ document, or error text must NEVER be interpolated into control.hint.
 """
 from __future__ import annotations
 
+# For the instructions of every server: the person reads the answers, not the codes.
+PLAIN_LANGUAGE = (
+    "Sprich mit der Person in einfachem Deutsch. Sage nach jedem Auftrag in kurzen Sätzen, was passiert ist, ob in Citavi etwas "
+    "geändert wurde und was als Nächstes kommt. Sage Neuabgleich statt Rebaseline. Nenne Werkzeugnamen, Codes, Prüfsummen und Pfade "
+    "nur, wenn die Person sie braucht oder danach fragt. "
+)
 START_HINT = (
     "Empfohlen ist das Add-on über „Extras → Citavi Bridge verbinden…“, "
     "Nur als Ausweichweg das Makro-ZIP mit CitaviBridge-Makro.cs oder Agenteninstallation mit Citavi-Verbinden.cs "
@@ -21,8 +27,11 @@ def launch_steps(connection, mode: str) -> list[str]:
         "Add-on-ZIP mit installiertem Add-on – Extras → Citavi Bridge verbinden…",
         f"Ausweichweg Makro-ZIP – Alt+F11 → Datei → Öffnen → {mode}\\CitaviBridge-Makro.cs → F5.",
         f"Ausweichweg Agenteninstallation – Alt+F11 → Datei → Öffnen → {connection / 'Citavi-Verbinden.cs'} → F5.",
-        f"3. Wähle bei Nachfrage {connection / 'machine.json'}. Warte auf „Verbunden“ "
+        f"3. Wähle «Bestehende Verbindung öffnen» und in der Liste dieses Projekt, sonst {connection / 'machine.json'}. Warte auf „Verbunden“ "
         "und lasse das Brückenfenster offen. PDF-Inhalte sind zuerst aus.",
+        f"Diese Verbindung hat den Modus {mode}. Meldet Citavi, dass Verbindung und Add-on oder Makro nicht zusammenpassen: "
+        "Citavi beenden, Installieren.ps1 aus dem Add-on-ZIP starten, «Bestehende Verbindung aktualisieren» und diese machine.json wählen. "
+        f"Beim Makro die Datei aus dem Ordner {mode} öffnen.",
     ]
 
 
@@ -69,20 +78,19 @@ EXTENDED_CONTROL_HINTS: dict[str, str] = {
         "'sync_index' aufrufen (oder einen lokalen Snapshot uebergeben)."
     ),
     "write-mode-not-authorized": (
-        "Schreiboperationen sind nicht freigegeben. Fuer geplante Schreibvorgaenge muessen sowohl "
-        "CITAVI_MCP_TOOLSETS='...,write' als auch ein freigegebener write_mode in machine.json "
-        "(mit read_only=false) konfiguriert sein."
+        "Diese Verbindung ist nicht für Änderungen eingerichtet. Es wurde nichts geändert. Nötig sind eine Verbindung mit "
+        "Schreibmodus und der Eintrag write im Feld «Werkzeuggruppen (optional)» der Erweiterung, zum Beispiel all-readonly,write. "
+        "Danach die Erweiterung aus- und wieder einschalten."
     ),
     "archive-evidence-missing": (
-        "Fuer Cloud-Schreibplaene ist ein gepruefter Archivbeleg (< 24 Stunden alt) erforderlich. "
-        "Bitte zuerst in Citavi eine lokale Sicherung (.ctv6archive) in Inputs/ erstellen und daraus mit "
-        "'verify_archive_evidence' die XML-Belegdatei erzeugen. Innerhalb derselben Citavi-Sitzung (< 24 h) "
-        "reicht dieser eine Session-Start-Beleg auch fuer verkettete Schreibplaene und Saves."
+        "Es fehlt eine geprüfte Sicherung, die höchstens 24 Stunden alt ist. Dieser Aufruf hat nichts geändert. Bitte die Person, im "
+        "Brückenfenster PDF-Inhalte und Schreiben freizugeben. Rufe dann create_archive und danach verify_archive_evidence auf. "
+        "Der Beleg gilt in derselben Citavi-Sitzung auch für weitere Pläne."
     ),
     "archive-evidence-stale": (
-        "Der angegebene Archivbeleg ist aelter als 24 Stunden oder ungueltig. "
-        "Bitte eine frische Citavi-Sicherung (.ctv6archive) in Inputs/ erstellen und mit "
-        "'verify_archive_evidence' neu pruefen."
+        "Die Sicherung ist älter als 24 Stunden, oder ihr Beleg ist ungültig. Dieser Aufruf hat nichts geändert. Erstelle mit "
+        "create_archive eine neue Sicherung und prüfe sie mit verify_archive_evidence. Dafür gibt die Person im Brückenfenster "
+        "PDF-Inhalte und Schreiben frei."
     ),
     "no-snapshot-or-plan-found": (
         "Kein aktueller Snapshot oder Schreibplan in der aktiven Sitzung gefunden. "
@@ -90,32 +98,36 @@ EXTENDED_CONTROL_HINTS: dict[str, str] = {
         "und danach 'verify_archive_evidence' aufrufen."
     ),
     "archive-zip-crc-mismatch": (
-        "CRC-32-Prueffehler in der .ctv6archive-Datei: mindestens ein Eintrag ist beschaedigt. "
-        "Kein Beleg erzeugt; bitte das Archiv in Citavi neu erstellen."
+        "Die Sicherung (.ctv6archive) ist beschädigt und wird nicht verwendet. Erstelle mit create_archive eine neue und prüfe sie "
+        "mit verify_archive_evidence."
     ),
     "archive-reference-ids-mismatch": (
-        "Die Titel-IDs in der .ctv6archive-Datenbank stimmen nicht exakt mit dem aktuellen Snapshot ueberein. "
-        "Bitte zuerst in Citavi speichern und eine aktuelle Sicherung (.ctv6archive) erstellen."
+        "Die Sicherung enthält nicht genau die Titel des geöffneten Projekts. Bitte die Person, in Citavi zu speichern. Erstelle dann "
+        "mit create_archive eine neue Sicherung und prüfe sie mit verify_archive_evidence."
     ),
     "archive-attachment-missing-in-zip": (
-        "Ein in der Datenbank gefuehrter Dateianhang fehlt oder ist leer im ZIP-Archiv. "
-        "Kein Beleg erzeugt (fail closed); bitte das Archiv in Citavi vollstaendig neu erstellen."
+        "In der Sicherung fehlt ein Dateianhang, oder er ist leer. Sie wird deshalb nicht verwendet. Prüfe den Anhang in Citavi, "
+        "erstelle dann mit create_archive eine neue Sicherung und prüfe sie mit verify_archive_evidence."
     ),
     "archive-extra-unclaimed-attachment": (
         "Das ZIP-Archiv enthaelt unter 'Citavi Attachments/' mindestens eine Datei ohne Datenbank-Zuordnung. "
         "Kein Beleg erzeugt (fail closed)."
     ),
     "permanent-save-blocked": (
-        "Dauersperre (permanentSaveBlocked) aktiv. Zum geprueften Aufheben: zuerst Zustand in Citavi pruefen "
-        "(keine offenen Uploads, keine Dublette), frische .ctv6archive-Sicherung (< 24 h) in Inputs/ erstellen, "
-        "mit 'verify_archive_evidence' pruefen und dann 'rebaseline_write_state' mit "
-        "clear_permanent_save_block=true (bei gesetzter Schreibfreigabe) ausfuehren."
+        "Das Speichern über die Brücke ist gesperrt, weil ein früherer Auftrag nicht sicher abgeschlossen wurde. Wiederhole nichts. "
+        "Die Person prüft zuerst in Citavi, ob Uploads offen oder Titel doppelt sind. Mit ihrer Freigabe von PDF-Inhalten und Schreiben "
+        "folgen create_archive, verify_archive_evidence und der Neuabgleich rebaseline_write_state mit clear_permanent_save_block=true."
     ),
     "plan-drift-detected": (
-        "Der aktuelle Projektstand weicht vom letzten geprueften Stand ab. Ursache offen, auch ein "
-        "abgebrochener Plan kann Aenderungen hinterlassen. Zuerst drift und Journale pruefen. Erst nach Freigabe die Schreibfreigabe "
-        "setzen und 'rebaseline_write_state' ohne archive_evidence_path aufrufen (erstellt die .ctv6archive-Sicherung "
-        "im Hintergrund). Bei running mit bridge_status Phase und Ergebnis unter data.rebaseline_job prüfen."
+        "Der Projektstand weicht vom letzten geprüften Stand ab. Die Ursache ist offen, auch ein abgebrochener Plan kann Änderungen "
+        "hinterlassen. Zeige der Person zuerst die Unterschiede aus drift und Journalen. Erst wenn sie zustimmt und PDF-Inhalte und "
+        "Schreiben freigibt, starte den Neuabgleich: rebaseline_write_state ohne archive_evidence_path, das erstellt auch die Sicherung. "
+        "Bei running mit bridge_status Phase und Ergebnis unter data.rebaseline_job prüfen."
+    ),
+    "user-declined": (
+        "Die Änderung wurde im Brückenfenster nicht bestätigt. Am Projekt wurde nichts geändert, und die Schreibfreigabe steht wieder auf "
+        "Nein. Wiederhole den Auftrag nicht von selbst. Frage die Person, was sie anders möchte oder ob ihr die Zeit gefehlt hat. Will sie "
+        "die Änderung, wählt sie im Fenster zuerst wieder die Schreibfreigabe."
     ),
     "person-name-not-unique": (
         "Zielname existiert in Citavi bereits fuer eine andere Person (outcome='rejected-before-mutation', nichts "
@@ -136,9 +148,9 @@ EXTENDED_CONTROL_HINTS: dict[str, str] = {
         "Bitte Pfad pruefen oder 'rebaseline_write_state' ohne archive_evidence_path fuer automatische Sicherung nutzen."
     ),
     "bridge-rejected-before-mutation": (
-        "Auftrag vor jeder Projektmutation abgewiesen (outcome='rejected-before-mutation', nichts veraendert, "
-        "Schreibfreigabe wurde nicht verbraucht). Ursache beheben (z. B. Schreibfreigabe wählen oder Rebaseline ausfuehren) "
-        "und danach sicher erneut aufrufen."
+        "Die Brücke hat den Auftrag abgewiesen, bevor etwas geändert wurde. Die Schreibfreigabe bleibt bestehen. Der Grund steht, falls "
+        "vorhanden, unter data.bridge_error. Häufig fehlt die Schreibfreigabe im Brückenfenster, ein Neuabgleich (rebaseline_write_state) "
+        "oder eine aktuelle Sicherung (create_archive, dann verify_archive_evidence). Behebe den Grund und rufe danach erneut auf."
     ),
     "plan-hash-mismatch": (
         "Der SHA-256-Hash der Schreibplan-Datei stimmt nicht mit expected_plan_sha256 ueberein. "
@@ -149,8 +161,9 @@ EXTENDED_CONTROL_HINTS: dict[str, str] = {
         "Bitte 'sync_index' bei offenem Citavi-Brueckenfenster fuer das konfigurierte Projekt ausfuehren."
     ),
     "write-mode-manifest-mismatch": (
-        "Das laufende Citavi-Brueckenmakro stimmt nicht mit dem konfigurierten Schreibmodus "
-        "(cloudMode/planProtocol) ueberein. Bitte das passende Makro aus dem Verbindungsordner starten."
+        "Die laufende Brücke hat einen anderen Modus als die Verbindung. setup_status nennt den Modus der Verbindung unter write_mode. "
+        "Brückenfenster schliessen und die Startdatei mit genau diesem Modus verwenden. Add-on: Citavi beenden, Installieren.ps1 starten, "
+        "«Bestehende Verbindung aktualisieren» wählen. Makro: Datei aus dem Ordner mit diesem Namen öffnen."
     ),
     "invalid-activation": (
         "Die gespeicherte Aktivierungsdatei passt nicht zur aktuellen MCP-Kit-Version oder ist ungueltig. "
@@ -174,8 +187,17 @@ EXTENDED_CONTROL_HINTS: dict[str, str] = {
         "Der Projektname des geoeffneten Citavi-Projekts weicht von der in machine.json gespeicherten Bindung ab. "
         "Bitte das richtige Projekt oeffnen oder die Bindung mit 'setup_rebind' korrigieren."
     ),
+    "thought-cannot-have-page-range": (
+        "Ein Gedanke gehoert zu keinem Titel und hat keine Seitenangabe. page_range weglassen oder ein Zitat mit reference_id anlegen."
+    ),
+    "invalid-due-date": (
+        "Faelligkeit als JJJJ-MM-TT angeben, zum Beispiel 2026-04-03."
+    ),
+    "saved-searches-live-only": (
+        "Gespeicherte Suchen stehen nicht im Index. Mit source='live' aus dem geoeffneten Projekt abfragen."
+    ),
     "original-writes-confirmation-required": (
-        "Der Wechsel auf CloudOriginalWrites oder ein Projektwechsel im Original-Schreibmodus erfordert eine "
+        "Die Einrichtung oder der Wechsel auf CloudOriginalWrites und ein Projektwechsel im Original-Schreibmodus erfordern eine "
         "ausdrueckliche Bestaetigung (confirm_original_writes=true) erst nach bestandener Testabnahme."
     ),
     "bridge-session-state-unverifiable": (
@@ -201,3 +223,86 @@ def hint_for_code(code: str, *, configured_project_name: str | None = None) -> s
             label = label[:room - 1] + "…"
         return prefix + label + suffix
     return CONTROL_HINTS.get(code) or EXTENDED_CONTROL_HINTS.get(code)
+
+
+# The start of a known error from setup.py and what the person can do. Longer starts come before shorter ones.
+SETUP_ERROR_HINTS: tuple[tuple[str, str], ...] = (
+    ("uv sync failed", "Die Python-Umgebung liess sich nicht einrichten. Meist fehlt die Internetverbindung, oder ein Schutzprogramm "
+                       "sperrt den Download. Prüfe beides und starte den Schritt noch einmal."),
+    ("Close the existing bridge", "Die Brücke ist noch mit Citavi verbunden. Schliesse das Brückenfenster in Citavi und starte den Schritt noch einmal."),
+    ("Previous setup transaction", "Dateien eines früheren Einrichtungsschritts sind noch gesperrt. Schliesse das Brückenfenster und Claude Desktop, "
+                                   "öffne Claude Desktop wieder und starte den Schritt noch einmal."),
+    ("Existing machine.json required", "In diesem Ordner gibt es noch keine Verbindung. Wähle in den Einstellungen der Erweiterung den richtigen "
+                                       "Verbindungsordner oder richte mit setup_initialize eine neue Verbindung ein."),
+    ("Existing machine.json", "Die Datei machine.json im Verbindungsordner ist beschädigt. Ändere sie nicht von Hand. Richte die Verbindung in einem "
+                              "neuen, leeren Ordner ein."),
+    ("Unsupported write_mode", "Diesen Modus gibt es nicht. Möglich sind readonly, CloudTestWrites, CloudOriginalWrites, LocalReadOnly und LocalWrites."),
+    ("CloudTestWrites requires", "Der Testmodus CloudTestWrites geht nur mit einem Projekt, dessen Name mit CitaviBridgeTest- beginnt. "
+                                 "Wähle ein solches Testprojekt oder den Modus readonly."),
+    ("LocalWrites requires", "Der experimentelle Modus LocalWrites braucht die ausdrückliche Zustimmung der Person (confirm_local_writes=true) "
+                             "und ist nur für eine Kopie des Projekts gedacht."),
+    ("Explicit local .ctv6", "Diese lokale Projektdatei geht nicht. Nötig ist der vollständige Pfad zu einer .ctv6-Datei auf einer festen lokalen "
+                             "Festplatte, ausserhalb des Verbindungsordners, von Netzlaufwerken und von synchronisierten Ordnern."),
+    ("Explicit exact", "Der genaue Projektname oder die Cloud-ID fehlt. Übernimm beides unverändert aus Citavi."),
+    ("Project name", "Der Projektname enthält unsichtbare oder unzulässige Zeichen. Tippe ihn von Hand ein."),
+    ("Connection path too long", "Der Pfad des Verbindungsordners ist zu lang. Wähle einen kürzeren Ordner, zum Beispiel C:\\CitaviPrivat."),
+    ("Absolute connection directory", "Der Verbindungsordner braucht einen vollständigen Pfad, zum Beispiel C:\\CitaviPrivat."),
+    ("Connection directory", "Der Verbindungsordner ist nicht erreichbar oder wird umgeleitet. Wähle einen Ordner auf einer lokalen Festplatte, "
+                             "zum Beispiel C:\\CitaviPrivat."),
+    ("Keep private connection separate", "Der Verbindungsordner darf nicht im Ordner der Erweiterung liegen. Wähle einen eigenen Ordner, "
+                                         "zum Beispiel C:\\CitaviPrivat."),
+    ("Retargeting needs", "Dieser Ordner gehört schon zu einem anderen Projekt. Wähle für das neue Projekt einen neuen, leeren Verbindungsordner."),
+    ("Use a separate connection", "Dieser Ordner gehört schon zu einem anderen Projekt. Wähle für das neue Projekt einen neuen, leeren Verbindungsordner."),
+    ("Python environment", "Die Python-Umgebung im Verbindungsordner passt nicht. Nötig ist Python 3.12, das uv selbst einrichtet. "
+                           "Richte die Verbindung in einem neuen, leeren Ordner ein."),
+)
+
+
+def setup_error_hint(exc: Exception) -> str:
+    """Fixed German text for a failed setup step. The raw text belongs under data.error_detail."""
+    text = getattr(exc, "details", {}).get("hint") or hint_for_code(getattr(exc, "code", ""))
+    if text:
+        return text
+    if isinstance(exc, OSError):
+        text = ("Eine Datei im Verbindungsordner ist gesperrt oder nicht erreichbar. Schliesse das Brückenfenster und Programme, "
+                "die den Ordner verwenden, und starte den Schritt noch einmal.")
+    else:
+        text = next((hint for start, hint in SETUP_ERROR_HINTS if str(exc).startswith(start)),
+                    "Der Einrichtungsschritt wurde abgebrochen. Rufe setup_status auf, bevor du ihn wiederholst. "
+                    "Die technische Meldung für die IT steht unter data.error_detail.")
+    return text + " Am Projekt in Citavi wurde nichts geändert."
+
+
+_KIT_CHANGED = ("Dateien der Erweiterung wurden verändert.", "Installiere die Erweiterung in Claude Desktop neu. Bitte Claude danach, "
+                "die Verbindung zu prüfen und zu aktualisieren (setup_status, setup_update).")
+_OLD_CONNECTION = ("Die Verbindung passt nicht zur Erweiterung.", "Bitte Claude, die Verbindung zu prüfen und zu aktualisieren "
+                   "(setup_status, setup_update). Verbinde danach das Projekt erneut.")
+_OTHER_PROJECT = ("Das geöffnete Projekt passt nicht zur Verbindung.", "Schliesse dieses Fenster. Öffne das eingerichtete Projekt und "
+                  "verbinde es erneut.")
+# Text for the bridge window when the start fails: one short line and what to do, by the fixed code of bootstrap.py.
+ACTIVATION_HINTS: dict[str, tuple[str, str]] = {
+    "kit-file-changed": _KIT_CHANGED,
+    "kit-id-mismatch": _KIT_CHANGED,
+    "invalid-kit-manifest": _KIT_CHANGED,
+    "imported-provider-mismatch": _KIT_CHANGED,
+    "machine-settings-missing": _OLD_CONNECTION,
+    "machine-settings-mismatch": _OLD_CONNECTION,
+    "interrupted-setup-transaction": ("Eine Einrichtung wurde unterbrochen.", "Öffne Claude Desktop und bitte Claude, die Einrichtung zu "
+                                      "prüfen (setup_status). Verbinde danach das Projekt erneut."),
+    "write-mode-manifest-mismatch": ("Der Modus passt nicht zur Verbindung.", "Lass dir von Claude mit setup_status den Modus der Verbindung "
+                                     "nennen. Verwende das Add-on oder Makro aus dem Ordner mit genau diesem Namen."),
+    "client-lock-unavailable": ("Ein anderer Auftrag läuft noch.", "Warte einen Moment. Schliesse dann dieses Fenster und verbinde das "
+                                "Projekt erneut."),
+    "request-timeout": ("Citavi hat nicht rechtzeitig geantwortet.", "Schliesse offene Dialoge in Citavi und danach dieses Fenster. "
+                        "Verbinde das Projekt erneut."),
+    "activation-probe-mismatch": _OTHER_PROJECT,
+    "launch-receipt-mismatch": _OTHER_PROJECT,
+    "manifest-binding-mismatch": _OTHER_PROJECT,
+}
+
+
+def activation_report(code: str) -> str:
+    """Lines for the bridge window (macro_addon.cs.in). The prefixes are a contract with the macro."""
+    short, action = ACTIVATION_HINTS.get(code, ("Die Verbindung liess sich nicht prüfen.", (
+        "Schliesse dieses Fenster und verbinde das Projekt erneut. Bleibt der Fehler, gib Claude oder deiner IT den Fehlercode weiter.")))
+    return f"Citavi activation failed: {code}\nKurz: {short}\nHinweis: {action} Am Projekt in Citavi wurde nichts geändert."

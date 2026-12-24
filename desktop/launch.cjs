@@ -4,6 +4,14 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const childProcess = require('node:child_process');
+const { StringDecoder } = require('node:string_decoder');
+
+const UV_COMMAND = 'winget install --id astral-sh.uv -e';
+const UV_INSTALL = 'Öffne im Startmenü «Windows PowerShell» und führe diesen Befehl aus:\n' + UV_COMMAND + '\n'
+  + 'Schalte danach die Erweiterung «Citavi Bridge» in den Einstellungen von Claude Desktop aus und wieder ein. In Citavi wurde nichts geändert.';
+const UV_MISSING = 'Die Citavi Bridge kann noch nicht starten, weil das kostenlose Hilfsprogramm «uv» fehlt. ' + UV_INSTALL;
+const UV_WRONG_PATH = 'Die Citavi Bridge kann noch nicht starten, weil im Feld «Pfad zu uv.exe (optional)» kein vorhandenes Programm steht. '
+  + 'Leere das Feld in den Einstellungen der Erweiterung. Falls «uv» noch fehlt, installiere es. ' + UV_INSTALL;
 
 const OUTER_BIDI_RE = /^[\s\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]+|[\s\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]+$/g;
 const ANY_BIDI_RE = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/;
@@ -12,7 +20,7 @@ function stripBidiControls(value) {
   if (typeof value !== 'string') return value;
   const cleaned = value.replace(OUTER_BIDI_RE, '');
   if (ANY_BIDI_RE.test(cleaned)) {
-    throw new Error('Embedded Unicode bidirectional control characters are not allowed in launcher arguments.');
+    throw new Error('Eine Einstellung der Erweiterung enthält unsichtbare Steuerzeichen (Unicode-Bidi). Gib den Wert neu von Hand ein.');
   }
   return cleaned;
 }
@@ -107,13 +115,17 @@ function isDirectEntryPoint(
   return false;
 }
 
+function uvNotFound(message) {
+  return Object.assign(new Error(message), { code: 'uv-not-found' });
+}
+
 function argumentsFor(argv, root, env = process.env) {
   const values = new Map();
   let index = 0;
   while (index < argv.length) {
     const name = argv[index];
     if (!['--uv', '--connection-dir', '--toolsets'].includes(name) || values.has(name)) {
-      throw new Error('Expected --connection-dir and optional --uv / --toolsets, without duplicates.');
+      throw new Error('Der Startaufruf ist ungültig. Erlaubt sind --connection-dir, --uv und --toolsets, jede Angabe nur einmal.');
     }
     const rawNext = argv[index + 1];
     const next = typeof rawNext === 'string' ? stripBidiControls(rawNext) : rawNext;
@@ -128,29 +140,26 @@ function argumentsFor(argv, root, env = process.env) {
       continue;
     }
     if (!next) {
-      throw new Error('Missing value for ' + name + '.');
+      throw new Error('Im Startaufruf fehlt der Wert für ' + name + '.');
     }
     values.set(name, next);
     index += 2;
   }
   const connection = values.get('--connection-dir');
-  if (!connection) throw new Error('Missing connection directory.');
-  if (!path.isAbsolute(connection)) throw new Error('Absolute connection directory path is required.');
-  if (!fs.statSync(connection).isDirectory()) {
-    throw new Error('Connection path must be an existing directory.');
+  if (!connection) throw new Error('Der Verbindungsordner fehlt. Wähle ihn in den Einstellungen der Erweiterung.');
+  if (!path.isAbsolute(connection)) throw new Error('Der Verbindungsordner braucht einen vollständigen Pfad. Wähle ihn in den Einstellungen der Erweiterung neu.');
+  if (!fs.statSync(connection, { throwIfNoEntry: false })?.isDirectory()) {
+    throw new Error('Der Verbindungsordner ist nicht vorhanden. Wähle ihn in den Einstellungen der Erweiterung neu.');
   }
   let uv = values.get('--uv') || '';
   if (uv) {
-    if (!path.isAbsolute(uv)) throw new Error('Absolute uv path is required.');
-    if (!fs.statSync(uv).isFile()) throw new Error('Configured uv path is not an existing file.');
+    if (!path.isAbsolute(uv) || !isExistingFile(uv)) throw uvNotFound(UV_WRONG_PATH);
   } else {
     uv = findUvInPath(env);
-    if (!uv) {
-      throw new Error('uv executable not found in PATH. Configure uv_path in extension settings or install uv.');
-    }
+    if (!uv) throw uvNotFound(UV_MISSING);
   }
   const adapter = path.join(root, 'host_adapter.py');
-  if (!fs.statSync(adapter).isFile()) throw new Error('Portable host adapter is missing.');
+  if (!isExistingFile(adapter)) throw new Error('Die Erweiterung ist unvollständig, host_adapter.py fehlt. Installiere sie neu.');
   const result = {
     executable: uv,
     connection,
@@ -182,6 +191,60 @@ function fastPythonFor(root, connection) {
   } catch (_) {
     return null;
   }
+}
+
+// Without uv no Python server can start. This minimal MCP server knows only setup_status and says what to do.
+function serveUvHelp(text, input = process.stdin, output = process.stdout) {
+  const answer = (method, params) => {
+    if (method === 'initialize') {
+      return {
+        protocolVersion: typeof params?.protocolVersion === 'string' ? params.protocolVersion : '2025-06-18',
+        capabilities: { tools: {} },
+        serverInfo: { name: 'citavi-bridge-setup', version: '1' },
+        instructions: 'Rufe setup_status auf und gib der Person Text und Befehl daraus auf Deutsch weiter. ' + text,
+      };
+    }
+    if (method === 'ping') return {};
+    if (method === 'tools/list') {
+      return { tools: [{
+        name: 'setup_status',
+        description: 'Zeigt, was der Citavi Bridge zum Start noch fehlt. Ändert nichts.',
+        inputSchema: { type: 'object', properties: {} },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      }] };
+    }
+    if (method === 'tools/call' && params?.name === 'setup_status') {
+      return {
+        content: [{ type: 'text', text }],
+        structuredContent: {
+          control: { outcome: 'success', setup_mode: true, setup_state: 'uv_missing', code: 'uv-not-found', hint: text },
+          data: { install_command: UV_COMMAND },
+        },
+      };
+    }
+    return undefined;
+  };
+  const decoder = new StringDecoder('utf8');
+  let pending = '';
+  input.on('data', (chunk) => {
+    const lines = (pending + decoder.write(chunk)).split('\n');
+    pending = lines.pop();
+    for (const line of lines) {
+      let message;
+      try { message = JSON.parse(line); } catch (_) { continue; }
+      if (typeof message?.method !== 'string' || message.id === undefined) continue; // notification or reply
+      const result = answer(message.method, message.params);
+      output.write(JSON.stringify({
+        jsonrpc: '2.0',
+        id: message.id,
+        ...(result ? { result } : { error: { code: -32601, message: 'Zuerst fehlt noch «uv». Rufe setup_status auf.' } }),
+      }) + '\n');
+    }
+  });
+  for (const event of ['end', 'close']) {
+    input.on(event, () => { if (process.parentPort !== undefined) setImmediate(() => process.exit(0)); });
+  }
+  input.resume?.();
 }
 
 function launch(argv = process.argv.slice(2), root = path.dirname(__dirname), spawn = childProcess.spawn) {
@@ -269,7 +332,7 @@ function launch(argv = process.argv.slice(2), root = path.dirname(__dirname), sp
     });
   }
   child.on('error', () => {
-    console.error('Citavi Desktop launcher: uv could not be started. Check the uv_path setting or PATH.');
+    console.error('Citavi Bridge: «uv» liess sich nicht starten. Prüfe in den Einstellungen der Erweiterung das Feld «Pfad zu uv.exe (optional)».');
     finishProcess(2);
   });
   // Wait for 'close' (not 'exit') so child stdout/stderr pipes are completely drained
@@ -286,10 +349,14 @@ function launch(argv = process.argv.slice(2), root = path.dirname(__dirname), sp
 if (isDirectEntryPoint()) {
   try { launch(); }
   catch (err) {
-    console.error('Citavi Desktop launcher: ' + (err && err.message ? err.message : 'invalid configuration or missing local files.'));
-    process.exitCode = 2;
-    if (process.parentPort !== undefined) {
-      setImmediate(() => process.exit(2));
+    console.error('Citavi Bridge: ' + (err && err.message ? err.message : 'Die Einstellungen sind ungültig oder Dateien der Erweiterung fehlen.'));
+    if (err && err.code === 'uv-not-found') {
+      serveUvHelp(err.message);
+    } else {
+      process.exitCode = 2;
+      if (process.parentPort !== undefined) {
+        setImmediate(() => process.exit(2));
+      }
     }
   }
 }

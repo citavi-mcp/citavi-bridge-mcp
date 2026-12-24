@@ -7,11 +7,13 @@ from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import uuid
 
 from citavi_bridge_mcp.client import FileClient
 from citavi_bridge_mcp.config import BRIDGE_IMPLEMENTATION_VERSION, Config, TOKEN
+from citavi_bridge_mcp.hints import activation_report
 from citavi_bridge_mcp.safety import BridgeError,ClientLock,absolute,exact_canonical_child,publish_new,read_bytes,strict_json,xml
 from host_adapter import ROOT,digest,kit_identity,machine_settings
 
@@ -118,6 +120,17 @@ def activate(connection,token,key,pid,root=ROOT):
     return config
 
 
+_SNAPSHOT_ROOT = re.compile(rb"\A(?:\xef\xbb\xbf)?\s*(?:<\?xml[^>]*\?>\s*)?<CitaviExchangeData[\s/>]")
+
+
+def _is_snapshot_export(path: Path) -> bool:
+    """Recognize regenerable snapshots by their root element. Plans, user exports and attachments never match."""
+    if path.suffix.lower() != ".xml":
+        return False
+    with path.open("rb") as stream:
+        return _SNAPSHOT_ROOT.match(stream.read(4096)) is not None
+
+
 def prune_old_sessions(
     connection: Path,
     *,
@@ -127,14 +140,17 @@ def prune_old_sessions(
     max_age_hours: float = 48.0,
     now_utc: datetime | None = None,
 ) -> int:
-    """Nonfatally prune closed session directories in Sessions/ and matching Launches/ receipts older than max_age_hours."""
+    """Nonfatally prune recognized snapshots of closed, retirable sessions older than max_age_hours.
+
+    Write plans, RIS exports, attachments and unknown files stay, together with the session metadata they belong to.
+    A missing manifest or exportsRetirable other than "true" blocks pruning, as in the bridge itself.
+    """
     removed = 0
     try:
         now = now_utc if now_utc is not None else datetime.now(timezone.utc)
         cutoff = now - timedelta(hours=max_age_hours)
         cutoff_ts = cutoff.timestamp()
         sessions_root = exact_canonical_child(connection, "Sessions", must_exist=True)
-        bridge_root = exact_canonical_child(connection, "bridge-data")
         launches_root = exact_canonical_child(connection, "Launches")
         for entry in list(sessions_root.iterdir()):
             try:
@@ -144,33 +160,31 @@ def prune_old_sessions(
                 session_dir = exact_canonical_child(connection, "Sessions", old_token, must_exist=True)
                 if not session_dir.is_dir():
                     continue
-                # Check bridge-data/<old_token>/manifest.xml if present.
-                manifest_path = bridge_root / old_token / "manifest.xml"
-                if manifest_path.exists():
-                    try:
-                        verified_manifest = exact_canonical_child(connection, "bridge-data", old_token, "manifest.xml", must_exist=True)
-                        m = xml(read_bytes(verified_manifest, 64 * 1024))
-                    except (BridgeError, OSError):
-                        continue
-                    if (
-                        m.tag != "bridge"
-                        or m.get("state") != "closed"
-                        or m.get("session") != old_token
-                        or m.get("projectKey") != project_key
-                        or os.path.normcase(m.get("projectPath", "")) != os.path.normcase(project_path)
-                    ):
-                        continue
-                    closed_raw = (m.get("closedUtc") or "").strip()
-                    if not closed_raw:
-                        continue
-                    try:
-                        closed_dt = datetime.fromisoformat(closed_raw.replace("Z", "+00:00"))
-                    except ValueError:
-                        continue
-                    if closed_dt.tzinfo is None or closed_dt > cutoff:
-                        continue
+                # A missing or unreadable manifest raises here and keeps the session.
+                verified_manifest = exact_canonical_child(connection, "bridge-data", old_token, "manifest.xml", must_exist=True)
+                m = xml(read_bytes(verified_manifest, 64 * 1024))
+                if (
+                    m.tag != "bridge"
+                    or m.get("state") != "closed"
+                    or m.get("session") != old_token
+                    or m.get("projectKey") != project_key
+                    or os.path.normcase(m.get("projectPath", "")) != os.path.normcase(project_path)
+                    or m.get("exportsRetirable") != "true"
+                ):
+                    continue
+                closed_raw = (m.get("closedUtc") or "").strip()
+                if not closed_raw:
+                    continue
+                try:
+                    closed_dt = datetime.fromisoformat(closed_raw.replace("Z", "+00:00"))
+                except ValueError:
+                    continue
+                if closed_dt.tzinfo is None or closed_dt > cutoff:
+                    continue
                 # Verify every file inside Sessions/<old_token> (including Outputs/) is regular and older than cutoff.
-                files_to_remove: list[Path] = []
+                snapshots: list[Path] = []
+                metadata: list[Path] = []
+                keep_session = False
                 outputs_dir: Path | None = None
                 has_recent_or_unsafe = False
                 for child in session_dir.iterdir():
@@ -185,22 +199,31 @@ def prune_old_sessions(
                             if not stat.S_ISREG(ost.st_mode) or ost.st_mtime > cutoff_ts:
                                 has_recent_or_unsafe = True
                                 break
-                            files_to_remove.append(exact_canonical_child(connection, "Sessions", old_token, "Outputs", out_item.name, must_exist=True))
+                            verified = exact_canonical_child(connection, "Sessions", old_token, "Outputs", out_item.name, must_exist=True)
+                            if _is_snapshot_export(verified):
+                                snapshots.append(verified)
+                            else:
+                                keep_session = True
                         if has_recent_or_unsafe:
                             break
                     elif stat.S_ISREG(st.st_mode):
                         if st.st_mtime > cutoff_ts:
                             has_recent_or_unsafe = True
                             break
-                        files_to_remove.append(exact_canonical_child(connection, "Sessions", old_token, child.name, must_exist=True))
+                        if child.name in ("binding.json", "READY.json"):
+                            metadata.append(exact_canonical_child(connection, "Sessions", old_token, child.name, must_exist=True))
+                        else:
+                            keep_session = True
                     else:
                         has_recent_or_unsafe = True
                         break
                 if has_recent_or_unsafe:
                     continue
-                for fpath in files_to_remove:
+                for fpath in snapshots if keep_session else snapshots + metadata:
                     fpath.unlink()
                     removed += 1
+                if keep_session:
+                    continue
                 if outputs_dir is not None and outputs_dir.exists() and not any(outputs_dir.iterdir()):
                     outputs_dir.rmdir()
                     removed += 1
@@ -238,7 +261,7 @@ def main():
         return 0
     except (BridgeError,OSError,ValueError,KeyError,TypeError) as exc:
         code=exc.code if isinstance(exc,BridgeError) else "activation-failed"
-        print("Citavi activation failed: "+code,file=__import__("sys").stderr)
+        print(activation_report(code),file=__import__("sys").stderr)
         return 2
 
 

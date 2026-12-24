@@ -10,9 +10,12 @@
 
 ## Empfohlen für Citavi 7.5 unter Windows
 
-1. Lade das **Add-on-ZIP** und die Prüfsummen aus den [Downloads](https://github.com/citavi-mcp/citavi-bridge-mcp/releases). Prüfe das ZIP, entpacke es und lies `START.md`. Schliesse Citavi und starte `Installieren.ps1` über das Kontextmenü **Mit PowerShell ausführen**. Falls deine Hochschule Skripte oder Add-ons sperrt, wende dich an die IT.
-2. Wähle für eine neue Verbindung, ob dein Projekt in der Cloud oder auf dem Rechner liegt. Du startest mit **Nur lesen**. Öffne das Projekt in Citavi und wähle **Extras → Citavi Bridge verbinden…**. Wähle **Ja** für die Ersteinrichtung und speichere die Projektauswahl. Kopiere den Ordnerpfad.
-3. Öffne die `.mcpb` aus demselben Paket in Claude Desktop und gib diesen Verbindungsordner an. Bitte Claude um `setup_status` und bei einer neuen Verbindung um `setup_initialize(use_selection=true)`. Wähle erneut den Menüpunkt in Citavi und jetzt **Nein** für die vorhandene Verbindung. Öffne die eigene `machine.json`.
+0. Installiere einmalig das kostenlose Hilfsprogramm **uv**. Öffne dazu im Startmenü **Windows PowerShell** und führe `winget install --id astral-sh.uv -e` aus. uv richtet Python für die Brücke ein. Node.js brauchst du nicht zu installieren, Claude Desktop bringt es mit.
+1. Lade das **Add-on-ZIP** und die Prüfsummen aus den [Downloads](https://github.com/citavi-mcp/citavi-bridge-mcp/releases). Prüfe das ZIP, entpacke es und lies `START.md`. Schliesse Citavi und starte `Installieren.ps1` über das Kontextmenü **Mit PowerShell ausführen**. Das Skript prüft zuerst, ob du in den Citavi-Ordner schreiben darfst und ob Citavi geschlossen ist. Fehlt etwas, nennt es den nächsten Schritt. Falls deine Hochschule Skripte oder Add-ons sperrt, wende dich an die IT.
+2. Eine neue Verbindung beginnt immer mit **Nur lesen**.
+   - **2a im Installationsfenster:** Klicke auf **Neues Projekt einrichten**. Wähle, ob dein Projekt in der Citavi Cloud oder als lokale Datei auf deinem Rechner liegt. Klicke auf **Jetzt installieren**.
+   - **2b in Citavi:** Öffne dein Projekt und wähle **Extras → Citavi Bridge verbinden…**. Klicke auf **Neues Projekt einrichten**, danach auf **Projektauswahl speichern** und **Ordnerpfad kopieren**.
+3. Öffne die `.mcpb` aus demselben Paket in Claude Desktop und gib diesen Verbindungsordner an. Schreibe Claude in einem neuen Chat: «Prüfe die Verbindung zu Citavi. Richte sie mit meiner gespeicherten Projektauswahl ein, falls sie neu ist.» Beim ersten Mal lädt uv Python und weitere Bausteine aus dem Internet. Das kann einige Minuten dauern, ohne dass du einen Fortschritt siehst. Lass Claude Desktop so lange offen. Wähle erneut den Menüpunkt in Citavi und klicke jetzt auf **Bestehende Verbindung öffnen**. Wähle dein Projekt in der Liste. Fehlt es dort, klicke auf **Andere Verbindung wählen…** und öffne die `machine.json` in deinem Verbindungsordner.
 4. Bitte Claude um `bridge_status`. Kontrolliere im Brückenfenster die vier Prüfpunkte. Lade die Erweiterung einmal neu, damit der Einrichtungsmodus durch die vollständige Werkzeugliste ersetzt wird. Später reicht pro Sitzung der Menüpunkt in Citavi.
 
 [Schritt für Schritt](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/main/docs/KI-EINRICHTUNG.md) · [Makro als Ausweichweg](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/main/distribution/Makro.md) · [Agenteninstallation als Ausweichweg](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/main/AGENTS.md)
@@ -24,15 +27,17 @@
 - **Literaturverzeichnis** · «Welche Titel tragen dieselbe DOI? Zeige die Datensätze paarweise. Führe nichts zusammen.»
 - **Dissertation** · «Vergleiche die Gliederung meiner freigegebenen Word-Datei mit meinen Citavi-Kategorien. Liste Abweichungen auf.»
 
-Beginne mit der Leseverbindung. Für die erweiterte Recherche nutze die Werkzeuggruppe `all-readonly`. Sage der KI, welche Informationen sie anzeigen darf. Bei fehlenden Daten soll sie nachfragen.
+Für diese Fragen trägst du in den Einstellungen der Erweiterung im Feld **Werkzeuggruppen (optional)** `search,analysis` ein. Schalte die Erweiterung danach aus und wieder ein. Ein leeres Feld lässt nur die Grundwerkzeuge zu.
+
+Beginne mit der Leseverbindung. Sage der KI, welche Informationen sie anzeigen darf. Bei fehlenden Daten soll sie nachfragen.
 
 ### Erste Fragen an die Brücke
 
-- „Welche drei Titel habe ich zuletzt erfasst? Zeige Autor, Jahr und Titel.“
+- „Suche Titel zum rechtlichen Gehör. Zeige Autor, Jahr und Titel.“
 - „Welche Titel haben möglicherweise dieselbe DOI? Erstelle eine Prüfliste und ändere nichts.“
 - „Lies die Überschriften meines Word-Dokuments und vergleiche sie mit dem Kategorienbaum.“
 
-Für Such- und Analyseaufgaben aktiviere die passenden [Werkzeuggruppen](docs/WERKZEUGE.md). Ein lokaler Index kann auch Informationen aus einer früheren Sitzung enthalten.
+Auch dafür reicht `search,analysis`. [Alle Werkzeuggruppen](docs/WERKZEUGE.md). Ein lokaler Index kann auch Informationen aus einer früheren Sitzung enthalten.
 
 ## Was die Brücke kann
 
@@ -52,21 +57,23 @@ Für Such- und Analyseaufgaben aktiviere die passenden [Werkzeuggruppen](docs/WE
 
 **Schreibfreigabe** startet immer auf **Nein**. **Bis zum Speichern** gilt für einen geprüften Vorgang bis zum Speichern oder Neuabgleich. **Ganze Sitzung** erlaubt mehrere Vorgänge bis zum Schliessen. Bei einem Fehler kann die Brücke die Freigabe früher zurücksetzen und nennt den Grund. Bei **PDF-Inhalte** kannst du jederzeit zwischen Aufträgen **Freigeben** oder **Ausschalten** wählen. Die zusätzliche Offline-Freigabe bleibt freiwillig und endet nach spätestens 24 Stunden.
 
+**Vor jeder Änderung zeigt das Brückenfenster den ganzen Plan** mit alten und neuen Werten. Erst dein Klick auf **Anwenden** führt ihn aus. Ohne Antwort innert zwei Minuten, mit **Abbrechen** oder mit **Esc** ändert sich nichts, und die Schreibfreigabe steht wieder auf **Nein**. Bis zu zehn Importe können gemeinsam erscheinen und brauchen dann nur eine Antwort.
+
 **PDF-Inhalte** sind zu Sitzungsbeginn gesperrt. Auch der binäre Export eines Anhangs, Markierungen mit PDF-Zugriff und neue Sicherungen mit Dateien brauchen die Freigabe. Bereits als Zitat oder Notiz erfasster Text kann weiterhin in Suchergebnissen erscheinen. Ausgaben können an den Anbieter deines KI-Clients gelangen.
 
-**Schreiben** braucht einen passenden Modus, die Werkzeuggruppe `write` und eine lokale Bestätigung. Prüfe den Plan vor der Anwendung. Bei unklarem Ausgang zuerst den Zustand vergleichen. [Freigaben, Sicherungen und Grenzen](docs/ZUGRIFF.md)
+**Schreiben** braucht einen passenden Modus, die Werkzeuggruppe `write` und eine lokale Bestätigung. Der lokale Schreibmodus `LocalWrites` ist **experimentell**. Verwende dafür nur eine Kopie deines Projekts, weil der Praxistest mit einer echten `.ctv6` noch aussteht. Prüfe den Plan vor der Anwendung. Bei unklarem Ausgang zuerst den Zustand vergleichen. [Freigaben, Sicherungen und Grenzen](docs/ZUGRIFF.md)
 
 ## Hilfe und Fehlermeldungen
 
 Melde Probleme mit der Brücke direkt beim Projekt. Wähle [Einrichtung und KI-Verbindung](https://github.com/citavi-mcp/citavi-bridge-mcp/issues) oder [Add-on, Makro und Brückenfenster](https://github.com/citavi-mcp/citavi-file-bridge/issues). Ohne Zugriff auf GitHub kannst du dich an die Person wenden, die dir das Paket gegeben hat.
 
-Nenne die Versionen von Citavi und der Brücke, die Startvariante, den Modus und den Schritt, an dem der Fehler auftritt. Verwende erfundene Beispieldaten. Lass private Pfade, Projektdateien, Protokolle und Chatverläufe weg. Veröffentliche keine Details zu Sicherheitslücken in einem Issue.
+Nenne die Versionen von Citavi und der Brücke, die Startvariante, den Modus und den Schritt, an dem der Fehler auftritt. Verwende erfundene Beispieldaten. Lass private Pfade, Projektdateien, Protokolle und Chatverläufe weg. Veröffentliche keine Details zu Sicherheitslücken in einem Issue. Dafür gibt es einen [vertraulichen Meldeweg](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/main/SECURITY.md).
 
 ## Entwicklung und Betrieb
 
-Version **1.0.0** bindet [citavi-file-bridge](https://github.com/citavi-mcp/citavi-file-bridge/tree/bruecke-10.1-v1.0.0) mit dem Planformat `10.1-rc15` ein. Die genaue Herkunft steht im [Brückenmanifest](docs/BRIDGE-HERKUNFT.json).
+Version **1.1.0** bindet [citavi-file-bridge](https://github.com/citavi-mcp/citavi-file-bridge/tree/bruecke-10.1-v1.1.0) mit dem Planformat `10.1-rc15` ein. Die genaue Herkunft steht im [Brückenmanifest](docs/BRIDGE-HERKUNFT.json).
 
-[Agentenanleitung](AGENTS.md) · [Portable Einrichtung](PORTABLE.md) · [Pakete bauen](distribution/README.md) · [Neu aufsetzen und sichern](docs/WIEDERAUFBAU.md) · [Frühere Versionen](docs/HISTORIE.md)
+[Agentenanleitung](AGENTS.md) · [Portable Einrichtung](PORTABLE.md) · [Pakete bauen](distribution/README.md) · [Neu aufsetzen und sichern](docs/WIEDERAUFBAU.md) · [Neuerungen und frühere Versionen](docs/HISTORIE.md)
 
 ## Lizenz und Dank
 

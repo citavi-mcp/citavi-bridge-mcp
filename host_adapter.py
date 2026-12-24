@@ -18,7 +18,7 @@ import uuid
 from citavi_bridge_mcp import __version__
 from citavi_bridge_mcp.client import FileClient
 from citavi_bridge_mcp.config import BRIDGE_IMPLEMENTATION_VERSION, Config, TOKEN
-from citavi_bridge_mcp.hints import START_HINT, hint_for_code, launch_steps
+from citavi_bridge_mcp.hints import START_HINT, hint_for_code, launch_steps, setup_error_hint
 from citavi_bridge_mcp.process_check import session_state
 from citavi_bridge_mcp.provenance import loaded_code
 from citavi_bridge_mcp.safety import (
@@ -930,16 +930,8 @@ def build_server(connection, identity=None, machine=None, *, root=ROOT, probe=No
     record("server-start", session=None, kit_id=identity, remoteVerified=False)
     manager = SessionManager(connection, identity, machine, audit_fn=record, probe=probe, machine_sha=machine_sha)
     index_dir = exact_canonical_child(connection, "Index")
-    from citavi_bridge_mcp.toolsets import parse_toolsets as _parse_ts
-    try:
-        if isinstance(toolsets, str):
-            _startup_ts = _parse_ts(toolsets)
-        elif toolsets is None:
-            _startup_ts = _parse_ts(None)
-        else:
-            _startup_ts = _parse_ts(",".join(toolsets))
-    except BridgeError:
-        _startup_ts = ("core",)
+    from citavi_bridge_mcp.toolsets import resolve_toolsets
+    _startup_ts, _ = resolve_toolsets(toolsets)
     effective_write_mode = machine.get("write_mode", "readonly")
     startup_write_registered = (
         ("write" in _startup_ts)
@@ -978,7 +970,6 @@ def build_server(connection, identity=None, machine=None, *, root=ROOT, probe=No
 
         def status(self, *, verbose: bool = False) -> dict:
             from citavi_bridge_mcp.provenance import compact_code
-            from citavi_bridge_mcp.toolsets import parse_toolsets
 
             code_full = loaded_code()
             code_out = code_full if verbose else compact_code(code_full)
@@ -998,15 +989,6 @@ def build_server(connection, identity=None, machine=None, *, root=ROOT, probe=No
                     },
                     "data": {},
                 }
-            try:
-                if isinstance(toolsets, str):
-                    active_ts = list(parse_toolsets(toolsets))
-                elif toolsets is None:
-                    active_ts = list(parse_toolsets(None))
-                else:
-                    active_ts = list(parse_toolsets(",".join(toolsets)))
-            except BridgeError:
-                active_ts = ["invalid"]
             runtime_write_auth, runtime_write_mode = _current_write_state()
             configured_mode = cur.get("write_mode", "readonly")
             reload_needed = _compute_reload_required(cur)
@@ -1018,7 +1000,7 @@ def build_server(connection, identity=None, machine=None, *, root=ROOT, probe=No
                 "session": manager.current_session_id(),
                 "adapter_read_only": not runtime_write_auth,
                 "remoteVerified": False,
-                "configured_toolsets": active_ts,
+                "configured_toolsets": list(_startup_ts),
                 "reload_required": reload_needed,
                 "adapter_code": code_out,
             }
@@ -1090,11 +1072,6 @@ def build_server(connection, identity=None, machine=None, *, root=ROOT, probe=No
                     )
                 except (BridgeError, ValueError, OSError) as exc:
                     err_code = exc.code if isinstance(exc, BridgeError) else "setup-rebind-failed"
-                    err_hint = (
-                        (exc.details.get("hint") if isinstance(exc, BridgeError) else None)
-                        or hint_for_code(err_code)
-                        or "Neubindung vor dem Schreiben abgebrochen; bitte Eingaben und offenen Brueckenzustand pruefen."
-                    )
                     runtime_write_auth, runtime_write_mode = _current_write_state()
                     ctrl = {
                         "outcome": "rejected-before-publication",
@@ -1103,7 +1080,7 @@ def build_server(connection, identity=None, machine=None, *, root=ROOT, probe=No
                         "session": manager.current_session_id(),
                         "adapter_read_only": not runtime_write_auth,
                         "remoteVerified": False,
-                        "hint": err_hint,
+                        "hint": setup_error_hint(exc),
                         "adapter_code": code_compact,
                     }
                     if runtime_write_auth:

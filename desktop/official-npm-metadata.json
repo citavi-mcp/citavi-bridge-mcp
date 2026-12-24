@@ -20,8 +20,7 @@
   "type": "module",
   "types": "dist/index.d.ts",
   "author": {
-    "name": "Anthropic",
-    "email": "support@anthropic.com"
+    "name": "Anthropic"
   },
   "module": "dist/index.js",
   "exports": {
@@ -80,60 +79,47 @@
     "prepublishOnly": "npm run build"
   },
   "_npmUser": {
-    "name": "joan-anthropic",
-    "email": "joan@anthropic.com"
+    "name": "joan-anthropic"
   },
   "_npmVersion": "10.9.3",
   "description": "Tools for building MCP Bundles",
   "directories": {},
   "maintainers": [
     {
-      "name": "zak-anthropic",
-      "email": "zak@anthropic.com"
+      "name": "zak-anthropic"
     },
     {
-      "name": "benjmann",
-      "email": "ben@anthropic.com"
+      "name": "benjmann"
     },
     {
-      "name": "nikhil-anthropic",
-      "email": "nikhil@anthropic.com"
+      "name": "nikhil-anthropic"
     },
     {
-      "name": "ejlangev-ant",
-      "email": "ethan.langevin@anthropic.com"
+      "name": "ejlangev-ant"
     },
     {
-      "name": "jv-anthropic",
-      "email": "jv@anthropic.com"
+      "name": "jv-anthropic"
     },
     {
-      "name": "ollie-ant-2025",
-      "email": "ollie@anthropic.com"
+      "name": "ollie-ant-2025"
     },
     {
-      "name": "packy-anthropic",
-      "email": "packy@anthropic.com"
+      "name": "packy-anthropic"
     },
     {
-      "name": "sbidasaria",
-      "email": "sbidasaria@anthropic.com"
+      "name": "sbidasaria"
     },
     {
-      "name": "wolffiex",
-      "email": "wolffiex@anthropic.com"
+      "name": "wolffiex"
     },
     {
-      "name": "igorkofman",
-      "email": "kofman@gmail.com"
+      "name": "igorkofman"
     },
     {
-      "name": "felixrieseberg-anthropic",
-      "email": "f@anthropic.com"
+      "name": "felixrieseberg-anthropic"
     },
     {
-      "name": "joan-anthropic",
-      "email": "joan@anthropic.com"
+      "name": "joan-anthropic"
     }
   ],
   "resolutions": {

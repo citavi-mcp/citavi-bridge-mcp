@@ -102,7 +102,7 @@ def status(config, audit=None):
 
 def _response(transport, record):
     return {"control": transport._control(session=transport.config.session, write_ready=False,
-                                          next_step="Mit bridge_status den Neuabgleich prüfen."),
+                                          next_step="Mit bridge_status den Neuabgleich prüfen. Bei Abweichungen fragt das Brückenfenster nach."),
             "data": _public(record)}
 
 

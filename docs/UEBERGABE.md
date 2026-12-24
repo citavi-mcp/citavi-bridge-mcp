@@ -11,8 +11,8 @@ Get-FileHash -Algorithm SHA256 .\*.bundle
 Get-Content .\QUELLEN.sha256
 git clone .\citavi-file-bridge.bundle citavi-file-bridge
 git clone .\citavi-bridge-mcp.bundle citavi-bridge-mcp
-git -C citavi-file-bridge checkout --detach bruecke-10.1-v1.0.0
-git -C citavi-bridge-mcp checkout --detach v1.0.0
+git -C citavi-file-bridge checkout --detach bruecke-10.1-v1.1.0
+git -C citavi-bridge-mcp checkout --detach v1.1.0
 ```
 
 Für die Arbeit einen eigenen Branch in beiden Klonen anlegen. Der Remote eines Bundle-Klons ist eine lokale Datei. Vor einer Veröffentlichung das GitHub-Ziel und die Freigabe für die konkreten Commits prüfen.
@@ -52,7 +52,7 @@ uv lock --check --offline
 node desktop/test_launch.cjs
 & $py -B tools/document_tools.py --check
 & $py -B tools/pruefe_privatdaten.py
-& $py -B distribution/verify_release.py ..\citavi-file-bridge ..\Release-v1.0.0
+& $py -B distribution/verify_release.py ..\citavi-file-bridge ..\Release-v1.1.0
 ```
 
 Für optionale uv-Tests `CITAVI_TEST_UV` auf uv und `CITAVI_TEST_UV_CACHE` auf einen vorbereiteten Testcache setzen. `UV_TOOL_DIR` und `UV_TOOL_BIN_DIR` nur auf separate Testordner richten. Übersprungene Tests ausweisen. Die Tests verwenden künstliche Daten. Ein echtes Projekt ist dafür unnötig.

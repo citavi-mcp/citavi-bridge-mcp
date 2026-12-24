@@ -26,7 +26,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import StrictBool, StrictStr
 
-from .hints import launch_steps
+from .hints import PLAIN_LANGUAGE, launch_steps, setup_error_hint
 from .process_check import session_state
 from .provenance import compact_code, loaded_code
 from .safety import (
@@ -39,17 +39,21 @@ from .safety import (
     xml,
 )
 from .setup_tx import ENV_NAMES, TX_FILE, read_transaction_locked
-from .toolsets import ENV_VAR_NAME, parse_toolsets
+from .toolsets import ENV_VAR_NAME, resolve_toolsets
 
 _RELOAD_HINT = (
     "Falls im laufenden Chat Werkzeuge fehlen, lade die Werkzeugliste des Servers "
     "(z. B. remote-devices) ausdruecklich neu oder oeffne einen neuen Chat. "
     "setup_status und setup_rebind bleiben auch im Betriebsmodus verfuegbar."
 )
+_DOWNLOAD_NOTICE = (
+    "Kündige setup_initialize und setup_update vorher an: Es werden Python und weitere Bausteine aus dem Internet geladen. "
+    "Das kann beim ersten Mal einige Minuten dauern, ohne dass ein Fortschritt sichtbar ist. Claude Desktop so lange offen lassen. "
+)
 _TOOLSETS_HINT = (
-    "Ein leeres Feld 'Toolsets (optional)' aktiviert nur core. "
-    "Fuer list_references_full (search) und check_project (analysis) vor dem Neuladen "
-    "'search,analysis' oder 'all-readonly' in den Erweiterungseinstellungen speichern."
+    "Ein leeres Feld «Werkzeuggruppen (optional)» aktiviert nur die Grundwerkzeuge (core). "
+    "Für Suche und Prüflisten (list_references_full und check_project) vor dem Neuladen "
+    "search,analysis in den Einstellungen der Erweiterung eintragen."
 )
 
 
@@ -233,8 +237,13 @@ def build_setup_server(
     }
 
     state_box["read_test"] = False
+    configured_toolsets, toolsets_warning = resolve_toolsets()
+    if toolsets_warning:
+        print("Citavi Bridge: " + toolsets_warning, file=sys.stderr)
 
     def show(payload):
+        if toolsets_warning:
+            payload["control"]["toolsets_warning"] = toolsets_warning
         if payload["control"].get("outcome") != "success":
             payload["control"].setdefault("write_ready", False)
             payload["control"].setdefault("next_step", "Prüfe setup_status und folge dem angezeigten Hinweis.")
@@ -262,7 +271,8 @@ def build_setup_server(
         "durch die Einrichtung ('setup_initialize') bzw. Aktualisierung ('setup_update'). "
         "Zeige nach der Einrichtung nur den passenden Startweg aus next_steps für Add-on, Makro-ZIP "
         "oder Agenteninstallation. Frage bei unklarer Installationsart nach. "
-        "pruefe bei Bedarf mit 'bridge_status' die Verbindung und erinnere ihn an den einmaligen "
+        + _DOWNLOAD_NOTICE + PLAIN_LANGUAGE +
+        "Pruefe bei Bedarf mit 'bridge_status' die Verbindung und erinnere ihn an den einmaligen "
         "Neustart bzw. das Aus-/Einschalten der Erweiterung in Claude Desktop, damit alle Citavi-Werkzeuge geladen werden."
     )
 
@@ -276,10 +286,6 @@ def build_setup_server(
         uv_path = _resolve_uv_executable(uv_executable)
         bridge_len = len(str(connection / "bridge-data").encode("utf-16-le")) // 2
         path_ok = bridge_len <= 130
-        try:
-            configured_toolsets = list(parse_toolsets(None))
-        except BridgeError:
-            configured_toolsets = ["invalid"]
 
         if cur_state == "needs_initialization":
             if not path_ok:
@@ -291,8 +297,8 @@ def build_setup_server(
                 next_steps = [
                     "1. Bei Citavi-Projekt.xml im Verbindungsordner nur setup_initialize(use_selection=true) aufrufen. Sonst frage den Nutzer nach dem exakten Projektnamen in Citavi 7 (fuer den sicheren Testschreibmodus 'CloudTestWrites' muss der Name mit 'CitaviBridgeTest-' beginnen).",
                     "2. Lokal: project_path der .ctv6 und LocalReadOnly verwenden. Cloud: Frage nach der exakten Citavi-Cloud-ID (oder der Citavi-Web-URL des Projekts; zu finden in Citavi Web in der Adresszeile oder in Citavi 7 unter Datei -> Projekteigenschaften).",
-                    "3. Schreiben lokal nur mit LocalWrites und confirm_local_writes=true. In der Cloud: 'readonly' (Standard, rein lesend - empfohlen fuer den Start), 'CloudTestWrites' (2-Schritt-Schreiben am Testprojekt) oder 'CloudOriginalWrites' (erst nach bestandener Testabnahme).",
-                    "4. Rufe dann 'setup_initialize' auf. Es muessen keine Dateien manuell kopiert werden!",
+                    "3. Schreiben lokal nur mit LocalWrites (experimentell, nur mit einer Kopie des Projekts) und confirm_local_writes=true. In der Cloud: 'readonly' (Standard, rein lesend - empfohlen fuer den Start), 'CloudTestWrites' (2-Schritt-Schreiben am Testprojekt) oder 'CloudOriginalWrites' (erst nach bestandener Testabnahme und nur mit confirm_original_writes=true).",
+                    "4. " + _DOWNLOAD_NOTICE + "Rufe dann 'setup_initialize' auf. Es muessen keine Dateien manuell kopiert werden.",
                 ]
         elif cur_state == "update_required":
             from . import __version__
@@ -300,7 +306,7 @@ def build_setup_server(
             next_steps = [
                 f"Verbindung {old}, Erweiterung {__version__}. Die Citavi-Erweiterung wurde aktualisiert (Projekt '{machine['project_name']}', Modus '{machine.get('write_mode', 'readonly')}').",
                 "1. Schliesse Citavi und aktualisiere das Add-on mit Installieren.ps1 aus dem passenden Add-on-ZIP.",
-                "2. Rufe 'setup_update' auf - Projektbindung bleibt unveraendert, Makro und Python-Umgebung werden automatisch aktualisiert.",
+                "2. " + _DOWNLOAD_NOTICE + "Rufe dann 'setup_update' auf. Projektbindung bleibt unveraendert, Makro und Python-Umgebung werden automatisch aktualisiert.",
             ]
         else:
             proj = machine["project_name"] if isinstance(machine, dict) else ""
@@ -323,7 +329,7 @@ def build_setup_server(
                 "remoteVerified": False,
                 "path_length_ok": path_ok,
                 "uv_detected": uv_path is not None,
-                "configured_toolsets": configured_toolsets,
+                "configured_toolsets": list(configured_toolsets),
                 "reload_required": cur_state == "initialized_reload_recommended",
                 "adapter_code": code if verbose else code_compact,
             },
@@ -339,7 +345,8 @@ def build_setup_server(
             },
         }
 
-    def _run_initialize(cloud_id: str, project_name: str, write_mode: str, project_path: str = "", confirm_local_writes: bool = False) -> dict:
+    def _run_initialize(cloud_id: str, project_name: str, write_mode: str, project_path: str = "", confirm_local_writes: bool = False,
+                        confirm_original_writes: bool = False) -> dict:
         import setup as setup_mod
 
         with lock:
@@ -450,6 +457,20 @@ def build_setup_server(
                     },
                     "data": {},
                 }
+            if write_mode == "CloudOriginalWrites" and confirm_original_writes is not True:
+                from .hints import hint_for_code
+                return {
+                    "control": {
+                        "outcome": "rejected-before-publication",
+                        "code": "original-writes-confirmation-required",
+                        "setup_mode": True,
+                        "adapter_read_only": True,
+                        "remoteVerified": False,
+                        "hint": hint_for_code("original-writes-confirmation-required"),
+                        "adapter_code": code_compact,
+                    },
+                    "data": {},
+                }
             uv_path = _resolve_uv_executable(uv_executable)
             if sync_envs and uv_path is None:
                 return {
@@ -459,7 +480,8 @@ def build_setup_server(
                         "setup_mode": True,
                         "adapter_read_only": True,
                         "remoteVerified": False,
-                        "hint": "uv.exe wurde nicht gefunden. Bitte in den Erweiterungseinstellungen den Pfad zu uv.exe angeben.",
+                        "hint": "Das Hilfsprogramm uv fehlt. Es wurde nichts geändert. Führe in Windows PowerShell "
+                                "«winget install --id astral-sh.uv -e» aus und schalte die Erweiterung danach aus und wieder ein.",
                         "adapter_code": code_compact,
                     },
                     "data": {},
@@ -482,6 +504,7 @@ def build_setup_server(
                             sync_envs=True,
                             offline=True,
                             write_mode=write_mode, confirm_local_writes=confirm_local_writes,
+                            confirm_original_writes=confirm_original_writes,
                             env_names=env_names,
                         )
                     except ValueError as exc:
@@ -498,6 +521,7 @@ def build_setup_server(
                             sync_envs=True,
                             offline=False,
                             write_mode=write_mode, confirm_local_writes=confirm_local_writes,
+                            confirm_original_writes=confirm_original_writes,
                             env_names=env_names,
                         )
                 else:
@@ -510,6 +534,7 @@ def build_setup_server(
                         probe=probe,
                         sync_envs=False,
                         write_mode=write_mode, confirm_local_writes=confirm_local_writes,
+                            confirm_original_writes=confirm_original_writes,
                     )
             except (BridgeError, ValueError, OSError) as exc:
                 return {
@@ -519,10 +544,10 @@ def build_setup_server(
                         "setup_mode": True,
                         "adapter_read_only": True,
                         "remoteVerified": False,
-                        "hint": str(exc),
+                        "hint": setup_error_hint(exc),
                         "adapter_code": code_compact,
                     },
-                    "data": {},
+                    "data": {"error_detail": str(exc)},
                 }
 
             state_box["read_test"] = False
@@ -596,10 +621,10 @@ def build_setup_server(
                         "setup_mode": True,
                         "adapter_read_only": True,
                         "remoteVerified": False,
-                        "hint": str(exc),
+                        "hint": setup_error_hint(exc),
                         "adapter_code": code_compact,
                     },
-                    "data": {},
+                    "data": {"error_detail": str(exc)},
                 }
 
             state_box["read_test"] = False
@@ -700,21 +725,14 @@ def build_setup_server(
                         sync_envs=False,
                     )
             except (BridgeError, ValueError, OSError) as exc:
-                from .hints import hint_for_code
-                err_code = exc.code if isinstance(exc, BridgeError) else "setup-rebind-failed"
-                err_hint = (
-                    (exc.details.get("hint") if isinstance(exc, BridgeError) else None)
-                    or hint_for_code(err_code)
-                    or "Neubindung vor dem Schreiben abgebrochen; bitte Eingaben und offenen Brueckenzustand pruefen."
-                )
                 return {
                     "control": {
                         "outcome": "rejected-before-publication",
-                        "code": err_code,
+                        "code": exc.code if isinstance(exc, BridgeError) else "setup-rebind-failed",
                         "setup_mode": True,
                         "adapter_read_only": True,
                         "remoteVerified": False,
-                        "hint": err_hint,
+                        "hint": setup_error_hint(exc),
                         "adapter_code": code_compact,
                     },
                     "data": {"error_detail": str(exc)},
@@ -840,23 +858,29 @@ def build_setup_server(
         write_mode: StrictStr = "readonly",
         project_path: StrictStr = "",
         confirm_local_writes: StrictBool = False,
+        confirm_original_writes: StrictBool = False,
     ) -> CallToolResult:
-        """Neue Verbindung. use_selection=true übernimmt die Projektauswahl aus Citavi nur lesend. Alternativ project_name und Cloud mit cloud_id oder URL und readonly, CloudTestWrites oder CloudOriginalWrites. Lokal mit project_path (.ctv6) und LocalReadOnly oder explizit bestätigtem LocalWrites."""
+        """Neue Verbindung. use_selection=true übernimmt die Projektauswahl aus Citavi nur lesend. Alternativ project_name und Cloud mit cloud_id oder URL und readonly, CloudTestWrites oder explizit mit confirm_original_writes=true bestätigtem CloudOriginalWrites. Lokal mit project_path (.ctv6) und LocalReadOnly oder explizit bestätigtem LocalWrites (experimentell, nur mit einer Kopie des Projekts)."""
         if use_selection:
             import setup as setup_mod
             try:
-                if cloud_id or project_name or project_path or write_mode != "readonly" or confirm_local_writes:
+                if cloud_id or project_name or project_path or write_mode != "readonly" or confirm_local_writes or confirm_original_writes:
                     raise ValueError("selection-conflict")
                 project_name, target, write_mode = setup_mod.project_selection(connection)
                 if write_mode == "LocalReadOnly":
                     project_path = target
                 else:
                     cloud_id = target
-            except (BridgeError, OSError, ValueError):
+            except (BridgeError, OSError, ValueError) as exc:
+                hint = ("use_selection=true lässt keine weiteren Angaben zu. Rufe setup_initialize nur mit use_selection=true auf."
+                        if str(exc) == "selection-conflict" else
+                        "Im Verbindungsordner liegt keine gültige Projektauswahl (Citavi-Projekt.xml). Wähle in Citavi «Neues Projekt "
+                        "einrichten», speichere die Projektauswahl und kopiere den Ordnerpfad. Trage genau diesen Ordner in den "
+                        "Einstellungen der Erweiterung im Feld «Verbindungsordner» ein.")
                 return show({"control": {"outcome": "rejected-before-publication", "code": "invalid-project-selection",
-                        "hint": "Nutze nur use_selection=true mit der in Citavi erzeugten Citavi-Projekt.xml."}, "data": {}})
+                                         "hint": hint}, "data": {}})
         return show(await asyncio.to_thread(_run_initialize, cloud_id, project_name, write_mode,
-                                               project_path, confirm_local_writes))
+                                               project_path, confirm_local_writes, confirm_original_writes))
 
     @server.tool(name="setup_update", annotations=setup_ann)
     async def setup_update() -> CallToolResult:

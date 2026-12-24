@@ -101,7 +101,7 @@ class Rc4ReviewRegressionTests(unittest.IsolatedAsyncioTestCase):
         conn = self.root / "conn-orig"
         machine = setup.initialize(
             conn, cloud_id, "Dissertation Original", sys.executable, root=REPO,
-            write_mode="CloudOriginalWrites",
+            write_mode="CloudOriginalWrites", confirm_original_writes=True,
         )
         macro_text = (conn / "Citavi-Verbinden.cs").read_text(encoding="utf-8")
         self.assertIn("CloudOriginalWritesEnabled = true", macro_text)

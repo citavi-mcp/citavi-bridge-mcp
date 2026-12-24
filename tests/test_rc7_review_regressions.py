@@ -68,7 +68,8 @@ class Rc7ReviewRegressionTests(unittest.IsolatedAsyncioTestCase):
             ("CloudOriginalWrites", "Dissertation Original"),
         ):
             conn = self.root / f"conn-{mode}"
-            machine = setup.initialize(conn, cloud_id, proj_name, sys.executable, root=REPO, write_mode=mode)
+            machine = setup.initialize(conn, cloud_id, proj_name, sys.executable, root=REPO, write_mode=mode,
+                                       confirm_original_writes=mode == "CloudOriginalWrites")
             for ts_raw, expect_write, expect_count in (
                 ("", False, 7),
                 ("core", False, 7),
@@ -153,6 +154,8 @@ class Rc7ReviewRegressionTests(unittest.IsolatedAsyncioTestCase):
                 res.set("planJournal", str(fx.session / f"{req_id}.plan.xml"))
                 res.set("nativeRequestId", scenario["native_req_id"])
                 res.set("saveRequired", "true")
+                res.set("diffVerified", "true")
+                res.set("highlightDiffVerified", "true")
                 if mode == "ok-clean":
                     res.set("state", "plan-completed-sdk-not-saved")
                 elif mode == "ok-pdf-upload":
@@ -301,7 +304,7 @@ class Rc7ReviewRegressionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(manifest["display_name"], "Citavi Bridge")
         self.assertNotEqual(manifest["display_name"], "Citavi Bridge – Read Only")
         self.assertTrue(manifest["tools_generated"])
-        self.assertIn("CITAVI_MCP_TOOLSETS", manifest["description"])
+        self.assertIn("Ab Werk liest die Erweiterung nur", manifest["description"])
         self.assertIn("CloudTestWrites", manifest["long_description"])
         self.assertIn("write", manifest["long_description"])
 

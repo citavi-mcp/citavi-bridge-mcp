@@ -72,7 +72,42 @@ function Show-BridgeChoice([string]$Title, [string]$Body, [string[]]$Labels, [in
     $dlg.Dispose()
     return $script:bridgeChoice
 }
+# Schreibrechte und offenes Citavi werden vor allen Fragen geprüft. Die Probedatei wird sofort wieder gelöscht.
+function Test-BridgeWrite([string]$Folder) {
+    if (![IO.Directory]::Exists($Folder)) { $Folder = [IO.Path]::GetDirectoryName($Folder) }
+    $probe = Join-Path $Folder ([Guid]::NewGuid().ToString('N') + '.tmp')
+    try {
+        [IO.File]::Open($probe, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None).Dispose()
+        [IO.File]::Delete($probe)
+        return $true
+    } catch { return $false }
+}
+function Test-CitaviClosed {
+    while (Get-Process -Name Citavi -ErrorAction SilentlyContinue) {
+        if (!$interactive) { throw 'Citavi ist noch geöffnet. Es wurde nichts installiert. Beende Citavi vollständig und starte die Installation erneut.' }
+        if ((Show-BridgeChoice 'Citavi Bridge @VERSION@' "Citavi ist noch geöffnet.`n`nSpeichere deine Arbeit und beende Citavi vollständig. Klicke danach auf «Erneut prüfen»." @('Erneut prüfen','Abbrechen') 0 1) -ne 0) { return $false }
+    }
+    return $true
+}
 try {
+    Assert-BridgeInstallPath $CitaviBin
+    if (!(Test-Path -LiteralPath (Join-Path $CitaviBin 'Citavi.exe') -PathType Leaf)) {
+        throw 'Citavi wurde hier nicht gefunden. Verwende den bin-Ordner aus den Eigenschaften der Citavi-Verknüpfung mit -CitaviBin.'
+    }
+    $dir = Join-Path ([IO.Path]::GetDirectoryName($CitaviBin)) 'AddOns'
+    $target = Join-Path $dir 'CitaviBridge.dll'
+    Assert-BridgeInstallPath $target
+    if (!$WhatIfPreference) {
+        if (!(Test-BridgeWrite $dir)) {
+            $denied = "Im Citavi-Ordner fehlen dir die Schreibrechte. Es wurde nichts installiert.`nOrdner: $dir`n`nOhne Administratorrechte: Bitte deine IT um die Installation oder verwende das Makro-ZIP. Das Makro braucht keine Administratorrechte."
+            if (!$interactive) { throw $denied }
+            $command = "powershell -ExecutionPolicy Bypass -File '" + $PSCommandPath.Replace("'","''") + "'"
+            if ($PSBoundParameters.ContainsKey('CitaviBin')) { $command += " -CitaviBin '" + $CitaviBin.Replace("'","''") + "'" }
+            if ((Show-BridgeChoice 'Citavi Bridge @VERSION@' "$denied`n`nMit Administratorrechten: Klicke auf «Befehl kopieren». Suche im Startmenü «Windows PowerShell» und wähle mit der rechten Maustaste «Als Administrator ausführen». Füge den Befehl dort ein und drücke die Eingabetaste." @('Befehl kopieren','Schliessen') 0 1) -eq 0) { [Windows.Forms.Clipboard]::SetText($command) }
+            return
+        }
+        if (!(Test-CitaviClosed)) { return }
+    }
     if ($interactive) {
         $use = Show-BridgeChoice 'Citavi Bridge @VERSION@' "Möchtest du eine bestehende Verbindung aktualisieren oder ein neues Projekt einrichten?`n`n• Bestehende Verbindung aktualisieren: Übernimmt den Modus aus deiner machine.json.`n• Neues Projekt einrichten: Startet sicher im Nur-Lesen-Modus." @('Bestehende Verbindung aktualisieren','Neues Projekt einrichten','Abbrechen') 0 2
         if ($use -eq 2) { return }
@@ -80,6 +115,8 @@ try {
             $pick = New-Object Windows.Forms.OpenFileDialog
             $pick.Title = 'Bestehende machine.json auswählen'
             $pick.Filter = 'Verbindung|machine.json'
+            $connections = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'CitaviBridge\Connections'
+            if (Test-Path -LiteralPath $connections -PathType Container) { $pick.InitialDirectory = $connections }
             if ($pick.ShowDialog() -ne 'OK') { return }
             Assert-BridgeInstallPath $pick.FileName
             if ((Get-Item -LiteralPath $pick.FileName).Length -gt 65536) { throw 'Bitte die richtige machine.json auswählen.' }
@@ -92,14 +129,7 @@ try {
         }
     }
     if (!$pins.ContainsKey($Mode)) { throw 'Unbekannter Modus. Prüfe setup_status.' }
-    Assert-BridgeInstallPath $CitaviBin
-    if (!(Test-Path -LiteralPath (Join-Path $CitaviBin 'Citavi.exe') -PathType Leaf)) {
-        throw 'Citavi wurde hier nicht gefunden. Verwende den bin-Ordner aus den Eigenschaften der Citavi-Verknüpfung mit -CitaviBin.'
-    }
-    $dir = Join-Path ([IO.Path]::GetDirectoryName($CitaviBin)) 'AddOns'
-    $target = Join-Path $dir 'CitaviBridge.dll'
     $source = Join-Path $PSScriptRoot "$Mode\CitaviBridge.dll"
-    Assert-BridgeInstallPath $target
     Assert-BridgeInstallPath $source
     $bytes = [IO.File]::ReadAllBytes($source)
     $sha = [Security.Cryptography.SHA256]::Create()
@@ -107,7 +137,7 @@ try {
     if ($hash -ne $pins[$Mode]) { throw 'Die DLL stimmt nicht mit dem Paket überein. Lade das Add-on-ZIP erneut.' }
     if ($interactive -and (Show-BridgeChoice 'Citavi Bridge @VERSION@' "Citavi Bridge @VERSION@ jetzt installieren?`n`nModus: $Mode`nZiel: $target" @('Jetzt installieren','Abbrechen') 0 1) -ne 0) { return }
     if (!$PSCmdlet.ShouldProcess($target, "Citavi Bridge @VERSION@ ($Mode)")) { return }
-    if (Get-Process -Name Citavi -ErrorAction SilentlyContinue) { throw 'Beende Citavi vollständig und starte die Installation erneut.' }
+    if (!(Test-CitaviClosed)) { return }
     [IO.Directory]::CreateDirectory($dir) | Out-Null
     $staged = Join-Path $dir ([Guid]::NewGuid().ToString('N') + '.tmp')
     $stream = [IO.File]::Open($staged, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
@@ -118,6 +148,6 @@ try {
     } else { [IO.File]::Move($staged,$target) }
     if ($interactive) { [Windows.Forms.MessageBox]::Show('Starte Citavi und wähle Extras → Citavi Bridge verbinden….','Citavi Bridge') | Out-Null }
 } catch {
-    if ($interactive) { [Windows.Forms.MessageBox]::Show($_.Exception.Message + "`nBei fehlenden Rechten wende dich an deine IT.",'Citavi Bridge') | Out-Null }
+    if ($interactive) { [Windows.Forms.MessageBox]::Show($_.Exception.Message + "`n`nBleibt der Fehler, wende dich an deine IT.",'Citavi Bridge') | Out-Null }
     throw
 }

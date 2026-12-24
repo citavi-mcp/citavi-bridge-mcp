@@ -12,11 +12,11 @@ import tempfile
 import zipfile
 
 HERE = Path(__file__).resolve().parent
-VERSION = "1.0.0"
-KIT_VERSION = "1.0.0"
+VERSION = "1.1.0"
+KIT_VERSION = "1.1.0"
 MODES = ("readonly", "CloudTestWrites", "CloudOriginalWrites", "LocalReadOnly", "LocalWrites")
 BUNDLE = f"citavi-bridge-mcp-{KIT_VERSION}.mcpb"
-PIN = "d34048e6d3eee2224355eb127b8109f83f463f102d4235e0666ad8ad1da4e968"
+PIN = "b0a0938a899ca2a156b61a85cf13a6092746068719e32d2335813d3698b8f8ba"
 
 
 def sha(data):
@@ -113,6 +113,10 @@ def powershell(explicit=None):
     else:
         default = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "PowerShell/7/pwsh.exe"
         exe = Path(shutil.which("pwsh.exe") or default)
+        if exe.parent.name == "WindowsApps":
+            # The Store version is only an alias here. Windows starts it, but it cannot be opened as a file.
+            exe = Path(subprocess.run([str(exe), "-NoProfile", "-NonInteractive", "-Command", "(Get-Process -Id $PID).Path"],
+                                      capture_output=True, text=True, check=True).stdout.strip())
     if not exe.is_file():
         raise FileNotFoundError("PowerShell 7.2+ with Roslyn required. Supply --pwsh <path to pwsh.exe>.")
     return str(exe.resolve(strict=True))

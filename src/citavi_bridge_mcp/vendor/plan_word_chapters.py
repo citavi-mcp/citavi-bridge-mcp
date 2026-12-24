@@ -55,6 +55,24 @@ def paragraphs(node):
             yield from paragraphs(child)
 
 
+def plain_text(value):
+    """One spelling for text that looks alike: no soft hyphens, ordinary hyphens and single spaces."""
+    return ' '.join(value.replace('\u00ad', '').replace('\u2011', '-').split())
+
+
+def visible_text(paragraph):
+    """Breaks and tabs separate words. A tab with a position is only a tab stop of the paragraph."""
+    text = ''
+    for n in own_nodes(paragraph):
+        if n.tag == W+'t':
+            text += n.text or ''
+        elif n.tag == W+'noBreakHyphen':
+            text += '-'
+        elif n.tag in (W+'br', W+'cr') or n.tag == W+'tab' and n.get(W+'pos') is None:
+            text += ' '
+    return plain_text(text)
+
+
 def visible_paragraphs_deep(node):
     """Numbering exposure scan also sees table/text-box paragraphs, excluding deleted blocks."""
     if node.tag in (W+'del', W+'moveFrom'):
@@ -427,7 +445,7 @@ def plan_chapters_bytes(word_bytes, snapshot_bytes, profile):
                 invalid_context = True
             if sid in selected:
                 level = selected.index(sid)
-                text = ''.join(n.text or '' for n in own_nodes(p) if n.tag == W+'t').strip()
+                text = visible_text(p)
                 deleted_mark = p.find(W+'pPr/'+W+'rPr/'+W+'del') is not None
                 deleted_text = not text and any(n.tag in (W+'del', W+'moveFrom') for n in p.iter())
                 if deleted_mark or deleted_text:

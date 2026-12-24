@@ -53,7 +53,7 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(compact_ac['version'], __version__)
         self.assertRegex(compact_ac['sha256'], r'^[0-9a-f]{64}$')
         self.assertNotIn('modules', compact_ac)
-        self.assertRegex(__version__, r'^(?:0\.20|1\.0)\.[0-9]+(?:-rc[1-9][0-9]*)?$')
+        self.assertRegex(__version__, r'^[0-9]+\.[0-9]+\.[0-9]+(?:-rc[1-9][0-9]*)?$')
         self.assertEqual(response.structured_content["control"]["outcome"], "success")
         self.assertTrue(response.structured_content["control"]["adapter_read_only"])
         verbose_response = await client.call_tool("bridge_status", {"verbose": True})

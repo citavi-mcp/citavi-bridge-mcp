@@ -3,9 +3,9 @@
   "name": "citavi-file-bridge-readonly",
   "display_name": "Citavi Bridge",
   "license": "MIT",
-  "version": "1.0.0",
-  "description": "Local Citavi 7 MCP bridge (5 read-only core tools + setup_status and setup_rebind by default; optional extended read and double-gated planned-write toolsets via CITAVI_MCP_TOOLSETS and connection mode).",
-  "long_description": "Connects Claude Desktop to one configured Citavi 7 project (bruecke-10.1 / 10.1-rc15). By default (CITAVI_MCP_TOOLSETS unset) the operational host registers 7 tools: the 5 read-only core tools plus setup_status and setup_rebind (setup_rebind can update the connection folder's project binding and write_mode after verifying no live bridge is running). Optional read-only toolsets (search, knowledge, analysis, pdf, semantic, or all-readonly) can be enabled via CITAVI_MCP_TOOLSETS. Two-step planned write tools (controlled deletions limited to explicitly confirmed empty-source person merge cleanup and exact-archive-backed attachment removal) are registered ONLY when BOTH CITAVI_MCP_TOOLSETS explicitly contains 'write' AND the connection's machine.json authorizes LocalWrites, CloudTestWrites or CloudOriginalWrites (plus manual Citavi write checkbox and <24h archive evidence). Package name stays 'citavi-file-bridge-readonly' for backward-compatible upgrades. Cloud results are SDK-cache observations (remoteVerified=false). Citavi integration is tested on Windows.",
+  "version": "1.1.0",
+  "description": "Verbindet Claude mit genau einem Citavi-Projekt. Ab Werk liest die Erweiterung nur. Änderungen gibst du in Citavi selbst frei.",
+  "long_description": "Mit dieser Erweiterung durchsucht und prüft Claude deine Literatur in Citavi 7.5 für Windows. Sie arbeitet mit genau einem Projekt, das du selbst auswählst.\n\n**Vor dem ersten Start** installierst du einmalig das kostenlose Hilfsprogramm uv. Öffne dazu im Startmenü «Windows PowerShell» und führe `winget install --id astral-sh.uv -e` aus.\n\n**Lesen.** Ab Werk sind nur die Grundwerkzeuge aktiv. Für Suche und Prüflisten trägst du im Feld «Werkzeuggruppen» `search,analysis` ein.\n\n**Schreiben.** Schreibwerkzeuge erscheinen nur, wenn du im selben Feld zusätzlich `write` einträgst und deine Verbindung für Änderungen eingerichtet ist (LocalWrites, CloudTestWrites oder CloudOriginalWrites). Der lokale Schreibmodus LocalWrites ist experimentell, verwende ihn nur mit einer Kopie. Jede Änderung braucht ausserdem deine Freigabe im Brückenfenster und eine Sicherung, die höchstens 24 Stunden alt ist.\n\nBei Cloud-Projekten liest die Erweiterung den Stand, den Citavi auf deinem Rechner gespeichert hat. Citavi Bridge ist ein unabhängiges Projekt und wird vom Hersteller von Citavi nicht unterstützt.",
   "author": {
     "name": "Citavi Bridge project"
   },
@@ -36,21 +36,21 @@
   "user_config": {
     "connection_folder": {
       "type": "directory",
-      "title": "Citavi connection folder",
-      "description": "Select a short private folder (e.g. C:\\CitaviPrivat). May be completely empty: Claude will guide you through setup and create Citavi-Verbinden.cs and machine.json automatically without manual file copying. Do not select a Citavi project or profile directory.",
+      "title": "Verbindungsordner",
+      "description": "Wähle den Ordner, den dir der Einrichtungsassistent in Citavi zum Kopieren gegeben hat. Oder wähle einen leeren, kurzen Ordner wie C:\\CitaviPrivat, dann führt dich Claude durch die Einrichtung. Wähle nicht den Ordner deines Citavi-Projekts.",
       "required": true,
       "multiple": false
     },
     "toolsets": {
       "type": "string",
-      "title": "Toolsets (optional)",
-      "description": "Leer aktiviert die 7 Basiswerkzeuge (5 rein lesende Kernwerkzeuge + setup_status und setup_rebind zum Pruefen/Aktualisieren der Verbindungsbindung). 'search,analysis' aktiviert unter anderem list_references_full und check_project. 'all-readonly' aktiviert alle Lesewerkzeuge. Nach einer Aenderung die Erweiterung und die Werkzeugliste im Chat neu laden. 'all-readonly,write' ergaenzt Schreibwerkzeuge inkl. verify_archive_evidence und prepare_set_reference_series bei einer dafuer eingerichteten Cloud-Verbindung.",
+      "title": "Werkzeuggruppen (optional)",
+      "description": "Leer lassen: nur die Grundwerkzeuge zum Lesen. Für Suche und Prüflisten trage search,analysis ein. all-readonly schaltet alle lesenden Werkzeuge ein. all-readonly,write ergänzt Schreibwerkzeuge, wenn die Verbindung dafür eingerichtet ist. Bei einem unbekannten Namen starten nur die Grundwerkzeuge. Schalte die Erweiterung nach einer Änderung aus und wieder ein.",
       "required": false
     },
     "uv_path": {
       "type": "file",
-      "title": "uv executable (optional)",
-      "description": "Optional full path to uv.exe. If left empty, the launcher searches PATH for uv.exe. uv installs the locked Python 3.12 dependencies; no Python environment is bundled.",
+      "title": "Pfad zu uv.exe (optional)",
+      "description": "Normalerweise leer lassen, die Erweiterung findet uv selbst. Fehlt uv, öffne im Startmenü «Windows PowerShell» und führe diesen Befehl aus: winget install --id astral-sh.uv -e",
       "required": false,
       "multiple": false
     }
@@ -58,31 +58,31 @@
   "tools": [
     {
       "name": "bridge_status",
-      "description": "Read status of the explicitly bound Citavi session."
+      "description": "Zeigt, ob das Projekt in Citavi verbunden ist und was freigegeben ist."
     },
     {
       "name": "list_references",
-      "description": "Read a page of reference IDs and untrusted titles."
+      "description": "Liest eine Seite mit Titeln."
     },
     {
       "name": "get_field",
-      "description": "Read one allowlisted reference field."
+      "description": "Liest ein Feld eines Titels."
     },
     {
       "name": "export_snapshot",
-      "description": "Create a new private local SDK snapshot; never overwrite."
+      "description": "Legt eine private lokale Momentaufnahme des Projekts an. Überschreibt nichts."
     },
     {
       "name": "plan_word_chapters",
-      "description": "Create a private Word chapter plan; never apply it."
+      "description": "Liest die Kapitel einer Word-Datei in eine private Übersicht. Ändert die Word-Datei nicht."
     },
     {
       "name": "setup_status",
-      "description": "Read current connection binding, kit provenance, and write/reload state."
+      "description": "Zeigt die Einrichtung der Verbindung und den nächsten Schritt."
     },
     {
       "name": "setup_rebind",
-      "description": "Update the connection folder binding (project_name, cloud_id, write_mode) and regenerate Citavi-Verbinden.cs after verifying no live bridge is running."
+      "description": "Ändert Projekt oder Modus der Verbindung. Geht nur, wenn keine Brücke geöffnet ist."
     }
   ],
   "tools_generated": true,

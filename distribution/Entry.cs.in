@@ -5,6 +5,9 @@ public static class CitaviMacro
     private static BridgeBinding selected;
     private static int busy;
     private static string approvedRuntime;
+    internal static bool FromAddOn;
+    private const string RuntimeChanged = "Die Python-Umgebung hat sich gerade geändert. Die Verbindung wurde nicht gestartet. " +
+        "Warte, bis Claude eine laufende Einrichtung oder Aktualisierung abgeschlossen hat, und verbinde erneut.";
 
     internal static BridgeBinding Binding
     {
@@ -18,7 +21,7 @@ public static class CitaviMacro
     internal static void VerifyLaunch()
     {
         if (Binding.Verify() != approvedRuntime)
-            throw new InvalidDataException("Python-Umgebung vor dem Start geändert.");
+            throw new InvalidDataException(RuntimeChanged);
     }
 
     public static void Main()
@@ -31,7 +34,7 @@ public static class CitaviMacro
         return fromAddOn && modifiers == Keys.Shift;
     }
 
-    private static int ShowChoiceDialog(IWin32Window owner, string title, string body, string[] labels, int defaultIndex, int cancelIndex)
+    private static int ShowChoiceDialog(IWin32Window owner, string title, string body, string[] labels, int defaultIndex, int cancelIndex, ListBox list = null)
     {
         using (var dlg = new Form {
             Text = title,
@@ -86,11 +89,19 @@ public static class CitaviMacro
             };
             var measured = TextRenderer.MeasureText(body, dlg.Font, new System.Drawing.Size(textWidth, 0), TextFormatFlags.WordBreak);
             int clientHeight = Math.Max(165, Math.Min(520, measured.Height + maxButtonHeight + 72));
+            if (list != null)
+            {
+                layout.RowCount = 3;
+                layout.RowStyles[0] = new RowStyle(SizeType.Absolute, measured.Height + 12);
+                layout.RowStyles.Insert(1, new RowStyle(SizeType.Percent, 100F));
+                clientHeight += 130;
+                layout.Controls.Add(list, 0, 1);
+            }
             dlg.ClientSize = new System.Drawing.Size(clientWidth, clientHeight);
             if (defaultBtn != null) dlg.AcceptButton = defaultBtn;
             if (cancelBtn != null) dlg.CancelButton = cancelBtn;
             layout.Controls.Add(text, 0, 0);
-            layout.Controls.Add(bar, 0, 1);
+            layout.Controls.Add(bar, 0, layout.RowCount - 1);
             dlg.Controls.Add(layout);
             dlg.ShowDialog(owner);
             return chosen;
@@ -102,6 +113,7 @@ public static class CitaviMacro
         if (System.Threading.Interlocked.CompareExchange(ref busy, 1, 0) != 0) return;
         try
         {
+            FromAddOn = origin != null;
             // Snapshot the user's gesture before the file picker. Never persist this mode.
             bool beside = BesideRequested(origin != null, Control.ModifierKeys);
             string file;
@@ -123,9 +135,13 @@ public static class CitaviMacro
                         return;
                     }
                 }
-                using (var pick = new OpenFileDialog {
+                string home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"CitaviBridge\Connections");
+                file = PickKnown(origin, home);
+                if (file == null) return;
+                if (file.Length == 0) using (var pick = new OpenFileDialog {
                     Title = "Eigene machine.json im privaten Citavi-Verbindungsordner auswählen",
                     Filter = "Citavi Bridge (machine.json)|machine.json",
+                    InitialDirectory = Directory.Exists(home) ? home : "",
                     FileName = "machine.json", RestoreDirectory = true, CheckFileExists = true
                 })
                 {
@@ -144,15 +160,16 @@ public static class CitaviMacro
             next.CheckTrust(trustFile, runtime, false);
             if (ShowChoiceDialog(origin,
                 "Citavi Bridge " + BridgeSession.BridgeVersion,
-                "Verbindung mit „" + next.Name + "“ starten?\nModus: " + next.Mode +
+                "Verbindung mit „" + next.Name + "“ starten?\nModus: " + BridgeBinding.Describe(next.Mode) +
                 (beside ? "\n\nTestmodus · In Citavi weiterarbeiten. Während eines Schreibauftrags sind die Projektfenster gesperrt." : "") +
+                "\n\n" + BridgeBinding.TrustNote(trustFile) +
                 "\n\nNur eigene, vertrauenswürdige Ordner bestätigen. Gestartet werden\n" +
-                next.Python + "\n" + next.Bootstrap + "\n\nPython-Prüfsumme (wird beim ersten Start lokal gespeichert)\n" + runtime,
+                next.Python + "\n" + next.Bootstrap + "\n\nPython-Prüfsumme\n" + runtime,
                 new[] { "Verbindung starten", "Abbrechen" },
                 1, 1) != 0) return;
             // The user could have switched windows or changed the connection during the dialog.
             next.CheckActiveProject(origin);
-            if (runtime != next.Verify()) throw new InvalidDataException("Python-Umgebung geändert.");
+            if (runtime != next.Verify()) throw new InvalidDataException(RuntimeChanged);
             next.CheckTrust(trustFile, runtime, true);
             next.CheckActiveProject(origin);
             if (selected == null) selected = next;
@@ -171,6 +188,23 @@ public static class CitaviMacro
             System.Threading.Interlocked.Exchange(ref busy, 0);
         }
     }
+
+    // Only proposes a path. BridgeBinding.Read and all later checks treat it like any other choice.
+    // Null: cancelled. Empty: the person wants to pick another file.
+    private static string PickKnown(MainForm origin, string home)
+    {
+        var shell = Program.ActiveProjectShell;
+        var known = BridgeBinding.Known(home, shell == null || shell.Project == null ? "" : shell.Project.Name);
+        if (known.Count == 0) return "";
+        using (var list = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false, HorizontalScrollbar = true, AccessibleName = "Verbindungen" })
+        {
+            foreach (var item in known) list.Items.Add(item.Value);
+            list.SelectedIndex = 0;
+            int choice = ShowChoiceDialog(origin, "Citavi Bridge", "Welche Verbindung möchtest du öffnen?",
+                new[] { "Öffnen", "Andere Verbindung wählen…", "Abbrechen" }, 0, 2, list);
+            return choice == 2 ? null : choice == 1 || list.SelectedIndex < 0 ? "" : known[list.SelectedIndex].Key;
+        }
+    }
 }
 
 internal sealed class BridgeBinding
@@ -180,9 +214,23 @@ internal sealed class BridgeBinding
     internal string Python { get { return Path.Combine(Connection, @"Python-Umgebung\Scripts\python.exe"); } }
     internal string Bootstrap { get { return Path.Combine(Kit, "bootstrap.py"); } }
 
+    // The folder names of both packages with a plain description.
+    private static readonly Dictionary<string,string> ModeNames = new Dictionary<string,string> {
+        {"readonly", "Citavi Cloud, nur lesen"},
+        {"CloudTestWrites", "Citavi Cloud, Testprojekt ändern"},
+        {"CloudOriginalWrites", "Citavi Cloud, Originalprojekt ändern"},
+        {"LocalReadOnly", "Lokale Datei, nur lesen"},
+        {"LocalWrites", "Lokale Datei, Kopie ändern (experimentell)"},
+    };
+
+    internal static string Describe(string mode)
+    {
+        return ModeNames[mode] + " (" + mode + ")";
+    }
+
     private static void Require(bool ok)
     {
-        if (!ok) throw new InvalidDataException("Verbindung ungültig oder veraltet. Bitte setup_status prüfen.");
+        if (!ok) throw new InvalidDataException("Die Verbindung ist ungültig oder veraltet. Bitte Claude, die Verbindung zu prüfen (setup_status).");
     }
 
     private static string Local(string path)
@@ -245,6 +293,34 @@ internal sealed class BridgeBinding
         }
     }
 
+    // Display only: path and label of the connections below the default folder. Nothing here is trusted later.
+    // Connections of the open project and of this package's mode come first.
+    internal static List<KeyValuePair<string,string>> Known(string home, string openProject)
+    {
+        var found = new List<KeyValuePair<int,KeyValuePair<string,string>>>();
+        string[] folders;
+        try { folders = Directory.GetDirectories(home); }
+        catch (IOException) { folders = new string[0]; }
+        catch (UnauthorizedAccessException) { folders = new string[0]; }
+        foreach (var folder in folders)
+        {
+            try
+            {
+                var file = Path.Combine(folder, "machine.json");
+                if (new FileInfo(Local(file)).Length > 65536) continue;
+                var root = Json(System.IO.File.ReadAllBytes(file));
+                var name = Field(root, "project_name", "string");
+                var mode = root["write_mode"] == null ? "readonly" : Field(root, "write_mode", "string");
+                if (name.Length > 512 || name.Any(Char.IsControl) || !ModeNames.ContainsKey(mode)) continue;
+                found.Add(new KeyValuePair<int,KeyValuePair<string,string>>((name == openProject ? 0 : 2) + (mode == PackageMode ? 0 : 1),
+                    new KeyValuePair<string,string>(file, name + "  ·  " + Describe(mode) + "  ·  Ordner " + Path.GetFileName(folder))));
+            }
+            catch (Exception) { } // Damaged or foreign folders are not offered. The file dialog still reaches them.
+        }
+        return found.OrderBy(item => item.Key).ThenBy(item => item.Value.Value, StringComparer.CurrentCultureIgnoreCase)
+            .Select(item => item.Value).ToList();
+    }
+
     private string LegacyVersion()
     {
         // Display only. Never execute the old macro or trust its version for authorisation.
@@ -277,6 +353,16 @@ internal sealed class BridgeBinding
             throw new InvalidDataException("Citavi-Brücke " + BridgeSession.BridgeVersion + " und eingerichtete Erweiterung " +
                 adapter + " passen nicht zusammen. Schliesse Citavi, aktualisiere das Add-on aus demselben Paket und rufe setup_update auf.");
         }
+        // Compare the mode first. The general checks below could not say what does not match.
+        Mode = root["write_mode"] == null ? "readonly" : Field(root, "write_mode", "string");
+        if (Mode != PackageMode && ModeNames.ContainsKey(Mode))
+            throw new InvalidDataException((CitaviMacro.FromAddOn ? "Verbindung und Add-on" : "Verbindung und Makro") + " passen nicht zusammen. Es wurde nichts gestartet.\n\n" +
+                "Verbindung: " + Describe(Mode) + "\n" + (CitaviMacro.FromAddOn ? "Add-on: " : "Makro: ") + Describe(PackageMode) + "\n\n" +
+                (CitaviMacro.FromAddOn
+                    ? "Beende Citavi und starte Installieren.ps1 aus dem Add-on-ZIP. Wähle «Bestehende Verbindung aktualisieren» und diese machine.json."
+                    : "Öffne im Makro-Editor CitaviBridge-Makro.cs aus dem Ordner " + Mode + " des Makro-ZIP.") +
+                " Oder verbinde erneut und wähle eine andere Verbindung.");
+        Require(Mode == PackageMode);
         bool localProject = PackageMode == "LocalReadOnly" || PackageMode == "LocalWrites";
         Require(Field(root, "project_type", "string") == (localProject ? "DesktopSQLite" : "DesktopCloud"));
         Require(Field(root, "bridge_root", "string") == Path.Combine(Connection, "bridge-data"));
@@ -299,9 +385,6 @@ internal sealed class BridgeBinding
             CloudId = Field(root, "cloud_id", "string");
             Require(System.Text.RegularExpressions.Regex.IsMatch(CloudId, @"\A[a-z][a-z0-9]{30,60}\z"));
         }
-        Mode = root["write_mode"] == null ? "readonly" : Field(root, "write_mode", "string");
-        if (Mode != PackageMode)
-            throw new InvalidDataException("Verbindung und Startdatei passen nicht zusammen. Aktive Startdatei: " + PackageMode);
         bool readOnly = Field(root, "read_only", "boolean") == "true";
         Require(readOnly ? (Mode == "readonly" || Mode == "LocalReadOnly") : Mode == "LocalWrites" || Mode == "CloudOriginalWrites" ||
             (Mode == "CloudTestWrites" && Name.StartsWith("CitaviBridgeTest-", StringComparison.Ordinal)));
@@ -313,7 +396,13 @@ internal sealed class BridgeBinding
         var comparison = ProjectFile.Length == 0 ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
         if (projectName != Name || !String.Equals(cloudId, expected, comparison) ||
             !String.Equals(configuredId, expected, comparison))
-            throw new InvalidDataException("PROJEKTSPERRE: Erwartet „" + Name + "“, geöffnet „" + projectName + "“. Öffne das erwartete Projekt oder wähle die passende Verbindung.");
+            throw new InvalidDataException("PROJEKTSPERRE: Erwartet „" + Name + "“, geöffnet „" + projectName + "“." +
+                (projectName == Name ? " Der Name ist gleich, aber es ist eine andere Datei oder ein anderes Cloud-Projekt." : "") + " Öffne das erwartete Projekt oder wähle die passende Verbindung.");
+    }
+
+    private static string Kind(ProjectType type)
+    {
+        return type == ProjectType.DesktopSQLite ? "lokale Datei" : type == ProjectType.DesktopCloud ? "Citavi Cloud" : "andere Projektart";
     }
 
     internal void CheckActiveProject(MainForm origin)
@@ -322,10 +411,13 @@ internal sealed class BridgeBinding
         // its immutable static fields with a rejected binding for the lifetime of the host.
         var shell = Program.ActiveProjectShell;
         var project = shell == null ? null : shell.Project;
-        if (project == null || project.IsDisposed || project.ProjectType != (ProjectFile.Length == 0 ? ProjectType.DesktopCloud : ProjectType.DesktopSQLite) ||
+        var expected = ProjectFile.Length == 0 ? ProjectType.DesktopCloud : ProjectType.DesktopSQLite;
+        if (project == null || project.IsDisposed || project.ProjectType != expected ||
             (origin != null && (origin.IsDisposed || !Object.ReferenceEquals(origin.ProjectShell, shell) ||
                                !Object.ReferenceEquals(origin.Project, project))))
-            throw new InvalidDataException("PROJEKTSPERRE: Erwartet „" + Name + "“, geöffnet „" + (project == null || project.IsDisposed ? "Kein Projekt" : project.Name) + "“. Öffne das erwartete Projekt und wähle Extras → Citavi Bridge verbinden… erneut.");
+            throw new InvalidDataException("PROJEKTSPERRE: Erwartet „" + Name + "“ (" + Kind(expected) + "), geöffnet " +
+                (project == null || project.IsDisposed ? "ist kein Projekt" : "„" + project.Name + "“ (" + Kind(project.ProjectType) + ")") +
+                ". Öffne das erwartete Projekt und verbinde erneut, oder wähle die passende Verbindung.");
         var config = project.DesktopProjectConfiguration;
         if (ProjectFile.Length != 0)
         {
@@ -417,6 +509,15 @@ internal sealed class BridgeBinding
         return Path.Combine(parent, TextHash(Connection.ToUpperInvariant()) + ".sha256");
     }
 
+    // Only for display, after CheckTrust has compared the fingerprint with an existing pin.
+    internal static string TrustNote(string path)
+    {
+        return System.IO.File.Exists(path)
+            ? "Die Python-Umgebung ist seit dem letzten Start unverändert."
+            : "Für diese Verbindung ist noch keine Prüfsumme gespeichert. Das ist beim ersten Start normal. " +
+              "Mit deiner Bestätigung wird sie gespeichert und bei jedem weiteren Start verglichen.";
+    }
+
     // First use is explicitly confirmed in the UI. Never silently replace an existing pin.
     internal void CheckTrust(string path, string fingerprint, bool confirmed)
     {
@@ -432,7 +533,9 @@ internal sealed class BridgeBinding
             return;
         }
         if (new FileInfo(Local(path)).Length != 64 || System.IO.File.ReadAllText(path) != fingerprint)
-            throw new InvalidDataException("Python-Umgebung wurde geändert. Nach geprüftem Update die zugehörige Prüfdatei zurücksetzen:\n" + path);
+            throw new InvalidDataException("Die Python-Umgebung stimmt nicht mehr mit der gespeicherten Prüfsumme überein. Die Verbindung wurde nicht gestartet.\n\n" +
+                "Hast du gerade uv oder Python aktualisiert oder die Verbindung neu eingerichtet? Dann ist das normal. Lösche nur diese Prüfdatei und verbinde erneut:\n" + path +
+                "\n\nWeisst du von keinem Update? Dann lösche nichts und frage deine IT.");
     }
 
     private static readonly Dictionary<string,string> PinnedKit = new Dictionary<string,string> {

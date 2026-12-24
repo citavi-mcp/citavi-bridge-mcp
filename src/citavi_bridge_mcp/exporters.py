@@ -6,6 +6,8 @@ exclusively under `data`.
 """
 from __future__ import annotations
 
+from collections.abc import Collection
+from itertools import accumulate
 import re
 import unicodedata
 
@@ -15,10 +17,15 @@ BIBTEX_TYPE_MAP: dict[str, str] = {
     "Book": "book",
     "BookEdited": "book",
     "CollectedWorks": "book",
+    "LegalCommentary": "book",
+    "SpecialIssue": "book",
     "Contribution": "incollection",
+    "ContributionInLegalCommentary": "incollection",
     "ConferenceProceedings": "proceedings",
     "Thesis": "phdthesis",
+    "UnpublishedWork": "unpublished",
     "InternetDocument": "misc",
+    "PressRelease": "misc",
     "StatuteOrRegulation": "misc",
     "CourtDecision": "misc",
 }
@@ -29,13 +36,22 @@ CSL_TYPE_MAP: dict[str, str] = {
     "Book": "book",
     "BookEdited": "book",
     "CollectedWorks": "book",
+    "LegalCommentary": "book",
+    "SpecialIssue": "book",
     "Contribution": "chapter",
+    "ContributionInLegalCommentary": "chapter",
     "ConferenceProceedings": "book",
     "Thesis": "thesis",
+    "UnpublishedWork": "manuscript",
     "InternetDocument": "webpage",
+    # Neither BibTeX nor CSL knows a type for press releases; "misc" and "document" are the documented fallbacks.
+    "PressRelease": "document",
     "StatuteOrRegulation": "legislation",
     "CourtDecision": "legal_case",
 }
+
+# For these types the institution is the court or issuing body, never the author.
+_AUTHORITY_TYPES = frozenset({"CourtDecision", "StatuteOrRegulation"})
 
 _YEAR_4_RE = re.compile(r"\b((?:1[5-9]|20|21)\d{2})\b")
 _KEY_CLEAN_RE = re.compile(r"[^A-Za-z0-9_:-]+")
@@ -57,7 +73,12 @@ _BIBTEX_ESCAPE_TABLE = str.maketrans({
 def _escape_bibtex(value: str) -> str:
     """Single-pass BibTeX/LaTeX escaping without re-escaping generated command braces."""
     text = (value or "").replace("\r\n", " ").replace("\r", " ").replace("\n", " ").strip()
-    return text.translate(_BIBTEX_ESCAPE_TABLE)
+    escaped = text.translate(_BIBTEX_ESCAPE_TABLE)
+    # BibTeX counts escaped braces as well. A single one would end the field too early or too late.
+    depths = list(accumulate({"{": 1, "}": -1}.get(char, 0) for char in text))
+    if depths and (depths[-1] or min(depths) < 0):
+        escaped = escaped.replace(r"\{", r"\textbraceleft{}").replace(r"\}", r"\textbraceright{}")
+    return escaped
 
 
 def _sanitize_bibtex_verbatim(value: str) -> str:
@@ -72,14 +93,17 @@ def _ascii_slug(value: str) -> str:
     return _KEY_CLEAN_RE.sub("", ascii_only)
 
 
-def _split_persons(raw: str) -> list[dict[str, str]]:
-    """Parse semicolon-separated 'Last, First' strings stored in references_tbl."""
+def _split_persons(raw: str, organizations: Collection[str] = ()) -> list[dict[str, str]]:
+    """Parse semicolon-separated 'Last, First' strings stored in references_tbl.
+
+    Names without a comma and names listed in organizations are corporate names and stay in one piece.
+    """
     out: list[dict[str, str]] = []
     for part in (raw or "").split(";"):
         name = part.strip()
         if not name:
             continue
-        if "," in name:
+        if "," in name and name not in organizations:
             family, given = (seg.strip() for seg in name.split(",", 1))
             entry: dict[str, str] = {}
             if family:
@@ -93,9 +117,19 @@ def _split_persons(raw: str) -> list[dict[str, str]]:
     return out
 
 
-def _bibtex_person_list(raw: str) -> str:
+def _bibtex_person_list(raw: str, organizations: Collection[str] = ()) -> str:
+    """Join names with ' and '. Extra braces keep BibTeX from splitting a corporate name."""
     parts = [p.strip() for p in (raw or "").split(";") if p.strip()]
-    return " and ".join(_escape_bibtex(p) for p in parts)
+    return " and ".join(
+        _escape_bibtex(p) if "," in p and p not in organizations else "{" + _escape_bibtex(p) + "}" for p in parts
+    )
+
+
+def _institution(rec: dict) -> tuple[str, bool]:
+    """Return the institution and whether it stands in for missing authors and editors."""
+    names = "; ".join(filter(None, map(str.strip, (rec.get("organizations") or "").split(";"))))
+    creators = rec.get("authors") or rec.get("editors") or rec.get("parent_editors")
+    return names, bool(names) and not creators and rec.get("reference_type") not in _AUTHORITY_TYPES
 
 
 def _make_cite_key(rec: dict, used: set[str]) -> str:
@@ -103,7 +137,9 @@ def _make_cite_key(rec: dict, used: set[str]) -> str:
     if existing:
         base = existing
     else:
-        persons = _split_persons(rec.get("authors") or rec.get("editors") or "")
+        institution, _ = _institution(rec)
+        persons = (_split_persons(rec.get("authors") or rec.get("editors") or "")
+                   or _split_persons(institution, institution.split("; ")))
         surname = ""
         if persons:
             surname = _ascii_slug(persons[0].get("family") or persons[0].get("literal") or "")
@@ -131,12 +167,18 @@ def format_bibtex(records: list[dict]) -> str:
         btype = BIBTEX_TYPE_MAP.get(rtype, "misc")
         key = _make_cite_key(rec, used_keys)
         fields: list[tuple[str, str]] = []
+        corporate = rec.get("organization_names") or ()
+        institution, is_author = _institution(rec)
 
         if rec.get("authors"):
-            fields.append(("author", _bibtex_person_list(rec["authors"])))
+            fields.append(("author", _bibtex_person_list(rec["authors"], corporate)))
+        elif is_author:
+            fields.append(("author", _bibtex_person_list(institution, institution.split("; "))))
         editors_val = (rec.get("editors") or rec.get("parent_editors") or "").strip()
         if editors_val:
-            fields.append(("editor", _bibtex_person_list(editors_val)))
+            fields.append(("editor", _bibtex_person_list(editors_val, corporate)))
+        if institution and not is_author:
+            fields.append(("school" if btype == "phdthesis" else "organization", _escape_bibtex(institution)))
         title = rec.get("title", "").strip()
         subtitle = rec.get("subtitle", "").strip()
         if title:
@@ -198,10 +240,13 @@ def format_csl_json(records: list[dict]) -> list[dict]:
         subtitle = rec.get("subtitle", "").strip()
         if title:
             item["title"] = f"{title}: {subtitle}" if subtitle else title
-        authors = _split_persons(rec.get("authors", ""))
+        corporate = rec.get("organization_names") or ()
+        institution, is_author = _institution(rec)
+        authors = (_split_persons(institution, institution.split("; ")) if is_author
+                   else _split_persons(rec.get("authors", ""), corporate))
         if authors:
             item["author"] = authors
-        editors = _split_persons(rec.get("editors") or rec.get("parent_editors") or "")
+        editors = _split_persons(rec.get("editors") or rec.get("parent_editors") or "", corporate)
         if editors:
             item["editor"] = editors
         year_raw = (rec.get("year") or rec.get("parent_year") or "").strip()
@@ -223,6 +268,12 @@ def format_csl_json(records: list[dict]) -> list[dict]:
         if rec.get("edition", "").strip():
             item["edition"] = rec["edition"].strip()
         publisher = (rec.get("publishers") or rec.get("parent_publishers") or "").strip()
+        if institution and not is_author:
+            # CSL names the university as publisher of a thesis, every other issuing body as authority.
+            if item["type"] == "thesis" and not publisher:
+                publisher = institution
+            else:
+                item["authority"] = institution
         if publisher:
             item["publisher"] = publisher
         place = (rec.get("place") or rec.get("parent_place") or "").strip()

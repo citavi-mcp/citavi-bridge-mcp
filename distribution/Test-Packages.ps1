@@ -38,7 +38,7 @@ Write-Output 'Macro compiled without warnings'
 $loader = New-Object SwissAcademic.Citavi.Shell.AddOnLoader
 $addon = $loader.LoadBinary((Join-Path $payload 'CitaviBridge.dll'))
 if (!$addon -or $addon.HostingForm.ToString() -ne 'MainForm' -or $addon.GetType().FullName -ne 'CitaviBridge.AddOn' -or
-    $addon.GetType().Assembly.GetName().Version.ToString() -ne '1.0.0.0') { throw 'Native loader failed' }
+    $addon.GetType().Assembly.GetName().Version.ToString() -ne '1.1.0.0') { throw 'Native loader failed' }
 Write-Output "Citavi AddOnLoader PASS ($($addon.HostingForm), $($addon.GetType().FullName))"
 
 # No form is opened. Only a matching command may be consumed, even with no live host.
@@ -153,7 +153,10 @@ foreach ($assembly in @($result.CompiledAssembly, $addon.GetType().Assembly)) {
     $pin = [IO.Path]::Combine($payload, $assembly.GetName().Name + '.sha256')
     $trust.Invoke($settings, @($pin, $runtime, $false))
     if ([IO.File]::Exists($pin)) { throw 'Trust recorded without confirmation' }
+    $note = $type.GetMethod('TrustNote', 40)
+    if (!$note.Invoke($null, @($pin)).Contains('noch keine')) { throw 'First start not explained' }
     $trust.Invoke($settings, @($pin, $runtime, $true))
+    if (!$note.Invoke($null, @($pin)).Contains('unver')) { throw 'Unchanged runtime not explained' }
     $trust.Invoke($settings, @($pin, $runtime, $false))
     Test-DamagedPins $trust $settings $pin $runtime
     Test-UvAliases $verify $settings $Stage $uvDir $runtime
@@ -164,6 +167,8 @@ foreach ($assembly in @($result.CompiledAssembly, $addon.GetType().Assembly)) {
             [IO.File]::AppendAllText($target, '# drift')
             $different = $verify.Invoke($settings, @())
             Assert-Refused { $trust.Invoke($settings, @($pin, $different, $false)) }
+            $text = try { $trust.Invoke($settings, @($pin, $different, $false)) } catch { $_.Exception.GetBaseException().Message }
+            if (!"$text".Contains($pin) -or !"$text".Contains('nicht gestartet')) { throw "Unclear runtime message: $text" }
             Assert-Refused { $trust.Invoke($settings, @($pin, $different, $true)) }
             if ([IO.File]::ReadAllText($pin) -ne $runtime) { throw 'Pin overwritten' }
         } finally { [IO.File]::WriteAllBytes($target, $bytes) }
@@ -185,8 +190,29 @@ foreach ($assembly in @($result.CompiledAssembly, $addon.GetType().Assembly)) {
         if ($otherMode -eq $Mode) { continue }
         [IO.File]::WriteAllText($file, [IO.File]::ReadAllText((Join-Path $Stage "$otherMode.json")), $utf8)
         Assert-Refused { $read.Invoke($null, @($file)) }
+        # The message has to name both sides, for the macro and for the add-on.
+        foreach ($fromAddOn in $true,$false) {
+            $assembly.GetType('CitaviMacro').GetField('FromAddOn', 40).SetValue($null, $fromAddOn)
+            $text = try { $read.Invoke($null, @($file)) } catch { $_.Exception.GetBaseException().Message }
+            $step = if ($fromAddOn) { 'Installieren.ps1' } else { "aus dem Ordner $otherMode " }
+            foreach ($part in "($otherMode)", "($Mode)", $step) { if (!"$text".Contains($part)) { throw "Unclear mode message: $text" } }
+        }
     }
     [IO.File]::WriteAllText($file, $valid, $utf8)
+    # The list of known connections only shows labels. Damaged entries are left out, the best match comes first.
+    $known = [IO.Path]::Combine($payload, 'connections-' + $assembly.GetName().Name)
+    $otherMode = if ($Mode -eq 'readonly') { 'LocalReadOnly' } else { 'readonly' }
+    $entries = [ordered]@{ a = $valid.Replace('CitaviBridgeTest-', 'CitaviBridgeTest-Anderes '); b = [IO.File]::ReadAllText((Join-Path $Stage "$otherMode.json"))
+        c = $valid; d = '{"project_name": 1}'; e = 'kaputt'; f = $valid + (' ' * 65537) }
+    foreach ($entry in $entries.GetEnumerator()) {
+        [void][IO.Directory]::CreateDirectory((Join-Path $known $entry.Key))
+        [IO.File]::WriteAllText([IO.Path]::Combine($known, $entry.Key, 'machine.json'), $entry.Value, $utf8)
+    }
+    $list = $type.GetMethod('Known', 40).Invoke($null, @($known, $name))
+    if ((@($list | ForEach-Object { Split-Path (Split-Path $_.Key) -Leaf }) -join '') -cne 'cba' -or
+        !$list[0].Value.StartsWith($name) -or !$list[0].Value.Contains("($Mode)") -or !$list[1].Value.Contains("($otherMode)")) { throw 'Wrong list of connections' }
+    if ($type.GetMethod('Known', 40).Invoke($null, @([IO.Path]::Combine($known, 'fehlt'), $name)).Count) { throw 'Missing folder not handled' }
+    if ($null -ne $selected.GetValue($null)) { throw 'Listing selected a connection' }
     $selected.SetValue($null, $settings)
     $entry = $assembly.GetType('CitaviMacro')
     $choice = $entry.GetMethod('BesideRequested', 40)

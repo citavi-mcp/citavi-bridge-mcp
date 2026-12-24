@@ -203,7 +203,7 @@ class Rc3ReviewRegressionTests(unittest.IsolatedAsyncioTestCase):
                 conn = self.root / f"conn-{mode}"
                 machine = setup.initialize(
                     conn, cloud_id, proj_name, sys.executable, root=REPO,
-                    write_mode=mode,
+                    write_mode=mode, confirm_original_writes=mode == "CloudOriginalWrites",
                 )
                 self.assertEqual(machine["write_mode"], mode)
                 self.assertIs(machine["read_only"], False)

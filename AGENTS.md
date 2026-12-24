@@ -8,17 +8,17 @@ Diese Anleitung gilt für den Windows-Rechner, auf dem Citavi läuft. Wenn du nu
 
 - Feststellen, welchen MCP-Client die Person verwendet, ob er lokale stdio-Server starten kann und ob Citavi 7.5, Git sowie `uv.exe` verfügbar sind. Bei fehlendem uv die offizielle Installation über `winget install --id astral-sh.uv -e` anbieten. Python 3.12 verwaltet uv. Keine Änderung der Ausführungsrichtlinie.
 - Prüfen, ob bereits ein Citavi-Server oder eine Desktop-Erweiterung eingerichtet ist. Bei vorhandener Verbindung erst `setup_status` abrufen, falls verfügbar. Kein zweites Kit registrieren. Für einen bestehenden Desktop-Download das [Update der Erweiterung](docs/KI-EINRICHTUNG.md) verwenden.
-- Ein stabiles [Release des Originalprojekts](https://github.com/citavi-mcp/citavi-bridge-mcp/releases) ab **v0.11.0** wählen. Ist es noch nicht freigegeben, die Installation anhalten. Die Befehle unten gelten für v1.0.0. Für andere Versionen die Anleitung des jeweiligen Tags lesen. Keine fremden Forks, Skripte aus Issues oder unversionierten Downloads verwenden.
+- Ein stabiles [Release des Originalprojekts](https://github.com/citavi-mcp/citavi-bridge-mcp/releases) ab **v0.11.0** wählen. Ist es noch nicht freigegeben, die Installation anhalten. Die Befehle unten gelten für v1.1.0. Für andere Versionen die Anleitung des jeweiligen Tags lesen. Keine fremden Forks, Skripte aus Issues oder unversionierten Downloads verwenden.
 - Die folgenden Befehle laufen in Windows PowerShell. Für das hier beschriebene Release den Code in ein neues, dauerhaftes lokales Verzeichnis klonen. Pfade nur innerhalb der eigenen Windows-Installation verwenden. Bei abweichendem Installationsort die Variablen anpassen.
 
 ```powershell
 $base = Join-Path $env:LOCALAPPDATA 'CitaviBridge'
-$kit = Join-Path $base 'Kits\1.0.0'
+$kit = Join-Path $base 'Kits\1.1.0'
 $connection = Join-Path $base 'Connections\Projekt1'
-git clone --branch v1.0.0 --depth 1 https://github.com/citavi-mcp/citavi-bridge-mcp.git $kit
+git clone --branch v1.1.0 --depth 1 https://github.com/citavi-mcp/citavi-bridge-mcp.git $kit
 if ($LASTEXITCODE) { throw 'Klonen fehlgeschlagen' }
 Set-Location -LiteralPath $kit
-git rev-parse HEAD 'refs/tags/v1.0.0^{commit}'
+git rev-parse HEAD 'refs/tags/v1.1.0^{commit}'
 git status --porcelain
 .\tools\Install-CitaviBridge.ps1 -Action Check
 ```
@@ -34,7 +34,7 @@ $connection = Read-Host 'Ordner aus dem Citavi-Assistenten'
 .\tools\Install-CitaviBridge.ps1 -Action Initialize -ConnectionDir $connection -UseSelection
 ```
 
-Ohne Assistenten die Identität anhand der vom Nutzer ausgewählten Projektdatei oder des Citavi-Web-Links prüfen. Für **lokales Lesen** `-ProjectName $name -ProjectPath $path` anstelle von `-UseSelection` verwenden. Für **Cloud-Lesen** `-ProjectName $name -CloudId $id` verwenden. Nur für ausdrücklich verlangtes lokales Schreiben in einem neuen Ordner zusätzlich `-Mode LocalWrites -ConfirmLocalWrites` übergeben. Dafür muss die Person den exakten Namen und die Projektdatei bestätigen. Dafür ist die Testkopie der erste geeignete Ort. Der Modus LocalTest ist gesperrt. Bei Projektwechsel einen separaten Verbindungsordner verwenden. Verbindungen von Projekt, synchronisierten Ordnern und Git trennen. Keine Namen, Dateipfade, Projekt-IDs, Protokolle oder Anmeldedaten veröffentlichen.
+Ohne Assistenten die Identität anhand der vom Nutzer ausgewählten Projektdatei oder des Citavi-Web-Links prüfen. Für **lokales Lesen** `-ProjectName $name -ProjectPath $path` anstelle von `-UseSelection` verwenden. Für **Cloud-Lesen** `-ProjectName $name -CloudId $id` verwenden. Nur für ausdrücklich verlangtes lokales Schreiben in einem neuen Ordner zusätzlich `-Mode LocalWrites -ConfirmLocalWrites` übergeben. Dafür muss die Person den exakten Namen und die Projektdatei bestätigen. `LocalWrites` ist **experimentell**, weil der Praxistest mit einer echten `.ctv6` noch aussteht. Deshalb nur eine Kopie des Projekts verwenden und das der Person vorher sagen. Der Modus LocalTest ist gesperrt. Bei Projektwechsel einen separaten Verbindungsordner verwenden. Verbindungen von Projekt, synchronisierten Ordnern und Git trennen. Keine Namen, Dateipfade, Projekt-IDs, Protokolle oder Anmeldedaten veröffentlichen.
 
 Wenn das Terminal keine interaktive Eingabe bietet, die Person um lokale Eingabe bitten. Bei bereits gebundener `machine.json` stoppen. Keine Bindung, Projektidentität oder Schreibberechtigung eigenmächtig wechseln. Beim ersten Lauf braucht uv normalerweise Netzzugriff. `-Offline` setzt bereits vorhandene Umgebungen oder vollständige lokale Caches voraus.
 

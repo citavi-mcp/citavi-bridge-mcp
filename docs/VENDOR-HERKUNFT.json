@@ -8,12 +8,12 @@
     "change": "unveraendert"
   },
   {
-    "sourceVersion": "9.2",
+    "sourceVersion": "1.1.0",
     "sourcePath": "scripts/plan_word_chapters.py",
-    "sourceSha256": "0aa7e0db7babaf0a02fed70c2af8a9b56dd4308c9e4ccb21f8707c7497dabf14",
+    "sourceSha256": "5f86f531d1610cb5561785ccc7587f277f6d383914ba883e2eacdd5ff6ba1b60",
     "targetPath": "src/citavi_bridge_mcp/vendor/plan_word_chapters.py",
-    "targetSha256": "ee0f4dbd9a4a0f59736c0143f3d0bafd072126831dafea5d5638bb156483ae54",
-    "change": "Paketrelativer Import plus Bytes-Einstieg; bestehender Pfadeinstieg delegiert ohne Aenderung der Planungslogik."
+    "targetSha256": "b7db254f4f8d6170d2dd7b65e31efeb5deb38ade2b00eccb1dc9e688e28dd537",
+    "change": "Paketrelativer Import plus Bytes-Einstieg; bestehender Pfadeinstieg delegiert ohne Aenderung der Planungslogik. Ueberschriften behalten Umbruch, Tabulator und geschuetzten Bindestrich."
   },
   {
     "sourceVersion": "9.2",
@@ -24,9 +24,9 @@
     "change": "nur Modulimport"
   },
   {
-    "sourceVersion": "9.2",
+    "sourceVersion": "1.1.0",
     "sourcePath": "tests/test_word_chapters.py",
-    "sourceSha256": "240828cc1d8eca0d2d1d8cfbd10f09167886f104dd32f37ffdb0f8e58be23a90",
+    "sourceSha256": "c9cb00aeb5795dfd2e80965828ba4fec478e11d1bf8dc4007effbc3be486b581",
     "targetPath": "tests/test_vendor_word_chapters.py",
     "targetSha256": "935d1475ddfdb9a4415c6ce208c0efd1ed95edd85b3f3c46f0919b7d0dd98899",
     "change": "nur Modulimport/Suchpfad"

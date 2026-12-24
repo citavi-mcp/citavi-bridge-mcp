@@ -1,4 +1,4 @@
-# Citavi Bridge 1.0.0 als Add-on
+# Citavi Bridge 1.1.0 als Add-on
 
 > **Inoffizielle Erweiterung** · Citavi Bridge wird unabhängig von Lumivero entwickelt. Es besteht keine Partnerschaft mit dem Hersteller von Citavi. Eine offizielle Unterstützung oder Empfehlung durch Lumivero liegt nicht vor.
 
@@ -6,16 +6,19 @@ Für eine dauerhaft verfügbare Funktion im Menü **Extras**. Das Add-on öffnet
 
 ## Empfohlen für Citavi 7.5 unter Windows
 
-1. Lade das **Add-on-ZIP** und die Prüfsummen aus den [Downloads](https://github.com/citavi-mcp/citavi-bridge-mcp/releases). Prüfe das ZIP, entpacke es und lies `START.md`. Schliesse Citavi und starte `Installieren.ps1` über das Kontextmenü **Mit PowerShell ausführen**. Falls deine Hochschule Skripte oder Add-ons sperrt, wende dich an die IT.
-2. Wähle für eine neue Verbindung **Neues Projekt einrichten**, ob dein Projekt in der Cloud oder auf dem Rechner liegt. Du startest mit **Nur lesen**. Öffne das Projekt in Citavi und wähle **Extras → Citavi Bridge verbinden…**. Klicke auf **Neues Projekt einrichten** und speichere die Projektauswahl. Kopiere den Ordnerpfad.
-3. Öffne die `.mcpb` aus demselben Paket in Claude Desktop und gib diesen Verbindungsordner an. Bitte Claude um `setup_status` und bei einer neuen Verbindung um `setup_initialize(use_selection=true)`. Wähle erneut den Menüpunkt in Citavi und klicke jetzt auf **Bestehende Verbindung öffnen**. Öffne die eigene `machine.json`.
+0. Installiere einmalig das kostenlose Hilfsprogramm **uv**. Öffne dazu im Startmenü **Windows PowerShell** und führe `winget install --id astral-sh.uv -e` aus. uv richtet Python für die Brücke ein. Node.js brauchst du nicht zu installieren, Claude Desktop bringt es mit.
+1. Lade das **Add-on-ZIP** und die Prüfsummen aus den [Downloads](https://github.com/citavi-mcp/citavi-bridge-mcp/releases). Prüfe das ZIP, entpacke es und lies `START.md`. Schliesse Citavi und starte `Installieren.ps1` über das Kontextmenü **Mit PowerShell ausführen**. Das Skript prüft zuerst, ob du in den Citavi-Ordner schreiben darfst und ob Citavi geschlossen ist. Fehlt etwas, nennt es den nächsten Schritt. Falls deine Hochschule Skripte oder Add-ons sperrt, wende dich an die IT.
+2. Eine neue Verbindung beginnt immer mit **Nur lesen**.
+   - **2a im Installationsfenster:** Klicke auf **Neues Projekt einrichten**. Wähle, ob dein Projekt in der Citavi Cloud oder als lokale Datei auf deinem Rechner liegt. Klicke auf **Jetzt installieren**.
+   - **2b in Citavi:** Öffne dein Projekt und wähle **Extras → Citavi Bridge verbinden…**. Klicke auf **Neues Projekt einrichten**, danach auf **Projektauswahl speichern** und **Ordnerpfad kopieren**.
+3. Öffne die `.mcpb` aus demselben Paket in Claude Desktop und gib diesen Verbindungsordner an. Schreibe Claude in einem neuen Chat: «Prüfe die Verbindung zu Citavi. Richte sie mit meiner gespeicherten Projektauswahl ein, falls sie neu ist.» Beim ersten Mal lädt uv Python und weitere Bausteine aus dem Internet. Das kann einige Minuten dauern, ohne dass du einen Fortschritt siehst. Lass Claude Desktop so lange offen. Wähle erneut den Menüpunkt in Citavi und klicke jetzt auf **Bestehende Verbindung öffnen**. Wähle dein Projekt in der Liste. Fehlt es dort, klicke auf **Andere Verbindung wählen…** und öffne die `machine.json` in deinem Verbindungsordner.
 4. Bitte Claude um `bridge_status`. Kontrolliere im Brückenfenster die vier Prüfpunkte. Lade die Erweiterung einmal neu, damit der Einrichtungsmodus durch die vollständige Werkzeugliste ersetzt wird. Später reicht pro Sitzung der Menüpunkt in Citavi.
 
 [Schritt für Schritt](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/main/docs/KI-EINRICHTUNG.md) · [Makro als Ausweichweg](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/main/distribution/Makro.md) · [Agenteninstallation als Ausweichweg](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/main/AGENTS.md)
 
 ## Installation und Update
 
-Voraussetzungen sind Citavi 7.5 unter Windows, uv und Node.js ab Version 18. Die vollständige Anleitung liegt im ZIP als `KI-EINRICHTUNG.md`. Bei einem Update Citavi vollständig schliessen und `Installieren.ps1` erneut starten. Mit **Bestehende Verbindung aktualisieren** die bisherige Verbindung auswählen. Die Installation prüft die DLL für den angegebenen Modus und legt die Vorgängerdatei als Sicherung ab. Ist Citavi in einem anderen Ordner installiert, kann deine IT `-CitaviBin` mit dem tatsächlichen bin-Ordner angeben. Die neue Erweiterung aus dem ZIP installieren und bei Bedarf `setup_update` ausführen. Nach dem Neustart lädt das Menü die installierte Version.
+Voraussetzungen sind Citavi 7.5 unter Windows, Claude Desktop und uv. Die vollständige Anleitung liegt im ZIP als `KI-EINRICHTUNG.md`. Bei einem Update Citavi vollständig schliessen und `Installieren.ps1` erneut starten. Mit **Bestehende Verbindung aktualisieren** die bisherige Verbindung auswählen. Die Installation prüft die DLL für den angegebenen Modus und legt die Vorgängerdatei als Sicherung ab. Ist Citavi in einem anderen Ordner installiert, kann deine IT `-CitaviBin` mit dem tatsächlichen bin-Ordner angeben. Die neue Erweiterung aus dem ZIP installieren und bei Bedarf `setup_update` ausführen. Für Suche und Prüflisten im Feld **Werkzeuggruppen (optional)** `search,analysis` eintragen. Nach dem Neustart lädt das Menü die installierte Version.
 
 ## Falls die IT die DLL manuell installiert
 
@@ -24,7 +27,7 @@ Prüfe mit `setup_status` den konfigurierten Wert `write_mode`. Öffne im ZIP au
 | Ordner | Modus |
 |---|---|
 | `LocalReadOnly` | Lokale Datei nur lesen |
-| `LocalWrites` | Änderungen an der eingerichteten lokalen Datei |
+| `LocalWrites` | Änderungen an der eingerichteten lokalen Datei. **Experimentell**, nur mit einer Kopie |
 | `readonly` | Nur lesen |
 | `CloudTestWrites` | Schreiben im Testmodus |
 | `CloudOriginalWrites` | Schreiben im Originalmodus |
@@ -37,11 +40,11 @@ Die Schreibrechte sind in der Startdatei festgelegt. Die Verbindung muss denselb
 2. Kopiere nur die `CitaviBridge.dll` aus dem passenden Modusordner in den Ordner `AddOns` der Citavi-7-Installation, neben `bin`. Ermittle zuerst den Installationsordner über die Eigenschaften der Citavi-Verknüpfung. Liegt das Programm unter `bin`, gehe eine Ebene nach oben. Fehlt dort `AddOns`, lege den Ordner dort an. Dafür können Administratorrechte nötig sein. Starte Citavi selbst mit normalen Benutzerrechten.
 3. Öffne das konfigurierte Projekt und wähle in der Literaturverwaltung **Extras → Citavi Bridge verbinden…**. Wiederhole diesen Schritt pro Sitzung.
 
-Wähle die eigene `machine.json` im Verbindungsordner. Prüfe den Projektnamen, den Modus und die angezeigten Pfade. Bestätige nur, wenn du der dort installierten Python-Umgebung und dem Kit vertraust. Warte auf **Verbunden** im Brückenfenster. In der Zeile **Lesen** steht dann **Bereit**. Lass das Fenster geöffnet. Zum Beenden schließt du dieses Fenster.
+Wähle deine Verbindung in der Liste oder über **Andere Verbindung wählen…** die eigene `machine.json` im Verbindungsordner. Prüfe den Projektnamen, den Modus und die angezeigten Pfade. Bestätige nur, wenn du der dort installierten Python-Umgebung und dem Kit vertraust. Warte auf **Verbunden** im Brückenfenster. In der Zeile **Lesen** steht dann **Bereit**. Lass das Fenster geöffnet. Zum Beenden schliesst du dieses Fenster.
 
 Bei falscher Projektwahl kannst du die Verbindung erneut auswählen. Nach einer erfolgreichen Bindung ist für einen Verbindungswechsel ein Neustart von Citavi nötig.
 
-Bei der ersten Bestätigung wird ein SHA-256-Prüfwert für die lokale Python-Umgebung unter `%LOCALAPPDATA%\CitaviBridge\RuntimeTrust` abgelegt. Ändert sich die Umgebung, stoppt der Start. Prüfe die Ursache. Nur nach einem beabsichtigten, geprüften Python-Update die im Dialog genannte einzelne Prüfdatei entfernen und die Verbindung neu bestätigen. Der Prüfwert schützt vor späteren Änderungen. Vertraue beim ersten Start nur deiner eigenen Einrichtung.
+Bei der ersten Bestätigung wird ein SHA-256-Prüfwert für die lokale Python-Umgebung unter `%LOCALAPPDATA%\CitaviBridge\RuntimeTrust` abgelegt. Bei jedem weiteren Start sagt der Dialog, dass die Umgebung unverändert ist. Hat sie sich geändert, stoppt der Start. Hast du uv oder Python selbst aktualisiert, lösche nur die im Dialog genannte Prüfdatei und bestätige die Verbindung neu. Weisst du von keinem Update, frage zuerst deine IT. Der Prüfwert schützt vor späteren Änderungen. Vertraue beim ersten Start nur deiner eigenen Einrichtung.
 
 **Vorschau für Citavi 7.5 unter Windows.** Die Startvariante wurde kompiliert und mit synthetischen Daten geprüft. Ein Test der Bedienung in einer laufenden Citavi-Sitzung steht aus. Verwende immer nur eine Variante gleichzeitig.
 
@@ -51,9 +54,9 @@ Schließe Citavi. Entferne nur die zuvor kopierte `CitaviBridge.dll` aus `AddOns
 
 ## PDF-Schutz
 
-Die Freigabe für **PDF-Inhalte** ist bei jedem Start aus. Nur bei Bedarf einschalten. Sie erlaubt auch Datei-Exporte und Sicherungen mit Anhängen. Bereits in Citavi gespeicherte Wissenselemente und frühere Kopien bleiben lesbar. Die Schreibfreigabe ist davon getrennt. Beim Start werden entbehrliche Exporte abgeschlossener Sitzungen nach 48 Stunden aufgeräumt.
+Die Freigabe für **PDF-Inhalte** ist bei jedem Start aus. Nur bei Bedarf einschalten. Sie erlaubt auch Datei-Exporte und Sicherungen mit Anhängen. Bereits in Citavi gespeicherte Wissenselemente und frühere Kopien bleiben lesbar. Die Schreibfreigabe ist davon getrennt. Sie erlaubt der KI, Änderungen vorzuschlagen. Jeden Plan zeigt das Fenster vor der Ausführung mit alten und neuen Werten und wartet auf deinen Klick auf **Anwenden**. Beim Start werden entbehrliche Exporte abgeschlossener Sitzungen nach 48 Stunden aufgeräumt.
 
-[Werkzeuge und Argumente](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.0.0/docs/WERKZEUGE.md) · [MIT und Hinweise zu ClaudeCitavi von Dennis Hertell](../NOTICE.md)
+[Werkzeuge und Argumente](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.1.0/docs/WERKZEUGE.md) · [MIT und Hinweise zu ClaudeCitavi von Dennis Hertell](../NOTICE.md)
 
 ## Hilfe zur Brücke
 

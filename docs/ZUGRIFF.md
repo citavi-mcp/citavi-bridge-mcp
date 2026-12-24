@@ -1,6 +1,6 @@
 # Welche Inhalte dürfen die Brücke verlassen?
 
-Im Brückenfenster kontrollierst du zwei Freigaben. **PDF-Inhalte freigeben** gilt für die aktuelle Sitzung und ist beim Start aus. Die zweite Freigabe betrifft Änderungen im Projekt. Ein Projekt im Modus `readonly` kann mit deiner Freigabe PDF-Inhalte liefern. Ein schreibfähiges Projekt kann bei ausgeschalteter PDF-Freigabe weiterhin bestimmte Metadaten bearbeiten.
+Im Brückenfenster kontrollierst du zwei Freigaben. Der Schalter **PDF-Inhalte** gilt für die aktuelle Sitzung und ist beim Start aus. Mit **Freigeben** erlaubst du den Zugriff, mit **Ausschalten** beendest du ihn. Die zweite Freigabe betrifft Änderungen im Projekt. Ein Projekt im Modus `readonly` kann mit deiner Freigabe PDF-Inhalte liefern. Ein schreibfähiges Projekt kann bei ausgeschalteter PDF-Freigabe weiterhin bestimmte Metadaten bearbeiten.
 
 ![Die beiden getrennten Schalter in einer Beispielsitzung](brueckenfenster.png)
 
@@ -10,7 +10,7 @@ Die Projektauswahl speichert in einer privaten XML-Datei ausschliesslich Projekt
 
 Die Brücke sperrt die von Windows über die OneDrive-Umgebungsvariablen gemeldeten Ordner. Andere synchronisierte Ordner, etwa von Dropbox, Google Drive oder iCloud Drive, erkennt sie nicht zuverlässig. Prüfe den Speicherort vor dem Verbinden selbst.
 
-Die lokalen Modi sind `LocalReadOnly` und `LocalWrites`. Die Schreibverbindung prüft die Projektidentität, den Archivbeleg, den Plan und das Ergebnis. Für lokale Anhänge muss der normale Ordner Citavi Attachments neben der Projektdatei liegen. Externe, verschobene oder umgeleitete Anhänge können die Archivprüfung blockieren. Bei einer Abweichung abbrechen und die Ursache klären.
+Die lokalen Modi sind `LocalReadOnly` und `LocalWrites`. `LocalWrites` ist **experimentell**: Der Praxistest mit einer echten `.ctv6` steht noch aus, verwende deshalb nur eine Kopie. Die Schreibverbindung prüft die Projektidentität, den Archivbeleg, den Plan und das Ergebnis. Für lokale Anhänge muss der normale Ordner Citavi Attachments neben der Projektdatei liegen. Externe, verschobene oder umgeleitete Anhänge können die Archivprüfung blockieren. Bei einer Abweichung abbrechen und die Ursache klären.
 
 ## Was bewirkt der PDF-Schalter?
 
@@ -30,19 +30,25 @@ Die Sperre sitzt seit **0.10.0** auf der Citavi-Seite. Aktualisiere beide Seiten
 
 Die Freigabe gilt für **alle erreichbaren Anhänge der Sitzung**. Schalte sie nur für die benötigte Zeit ein und nach Abschluss wieder aus. Bei einem laufenden Auftrag warte auf dessen Ende. Wenn eine Sicherung nötig ist und du keine Anhänge freigeben möchtest, den Schreibvorgang aussetzen. Niemals Sicherheitsdateien löschen, um eine Sperre zu umgehen.
 
+## Wer bestätigt eine Änderung?
+
+Nur die Person vor dem Bildschirm. Das Brückenfenster zeigt vor jedem Plan alle alten und neuen Werte und wartet höchstens zwei Minuten auf den Klick auf **Anwenden**. Die Schaltfläche wird erst aktiv, wenn die Liste bis zum Ende gelesen ist, und die Eingabetaste löst sie nie aus. Kein MCP-Auftrag kann die Antwort geben. Ohne Bestätigung meldet die Brücke `user-declined` und hat nichts geändert. Der Adapter wiederholt den Auftrag nicht.
+
+`run_pdf_import_batch` zeigt alle Einträge in einer gemeinsamen Frage. Ein Eintrag gilt nur als bestätigt, wenn sein Plan genau dem gezeigten entspricht und dazwischen nichts anderes geschah. Sonst fragt das Fenster erneut. Auch ein Neuabgleich mit Abweichungen und das Aufheben einer Speichersperre brauchen eine Bestätigung. Ein Programm, das unter deinem Windows-Konto Fenster bedienen kann, hält die Anzeige nicht auf.
+
 ## Grenzen
 
 - An den MCP-Client ausgegebene Inhalte können beim jeweiligen KI-Anbieter verarbeitet oder gespeichert werden. Prüfe vor der Freigabe, welche Nutzung du erlauben darfst.
 - Der Schalter löscht keine bereits übertragenen Inhalte und sperrt keine alten Kopien, Suchindizes, Chatverläufe oder Archive. Interne Prüfungen können weiterhin Dateimetadaten und Prüfsummen verarbeiten.
 - Ein Agent mit Shell-, Browser- oder Dateizugriff kann andere Zugangswege haben. Für vertrauliche Bestände auch dort Rechte begrenzen und lokale Arbeitsordner schützen. Falls selbst Zitate oder Metadaten geschützt sind, das Projekt nicht verbinden.
 - `sdk_dirty=false` bestätigt keine Speicherung. Bei einem abgebrochenen Schreibauftrag zuerst den Zustand vergleichen. Nur einen vollständig bestätigten Plan mit passendem Hash und Speicheraufforderung speichern. Ein anderer Auftrag darf nicht blind wiederholt werden.
-- Nach 48 Stunden kann die Brücke entbehrliche Snapshots und Checkpoints abgeschlossener Sitzungen entfernen. Journale, offene Fälle und benötigte Verweise bleiben erhalten. Plane eine eigene [Sicherung](WIEDERAUFBAU.md).
+- Nach 48 Stunden kann die Brücke entbehrliche Snapshots und Checkpoints abgeschlossener Sitzungen entfernen. Schreibpläne, RIS-Exporte, exportierte Anhänge, Journale, offene Fälle und benötigte Verweise bleiben erhalten. Plane eine eigene [Sicherung](WIEDERAUFBAU.md).
 
 [Zur Einrichtung](KI-EINRICHTUNG.md) · [Werkzeugkatalog](WERKZEUGE.md)
 
 ## PDF-Volltextsuche
 
-1. In Citavi **PDF-Inhalte freigeben** einschalten. Mit der Werkzeuggruppe `pdf` oder `all-readonly` das Werkzeug `build_pdf_index` aufrufen. Wiederholen, solange `more` wahr ist. Pro Aufruf sind bis 250 Seiten möglich, je Datei bis 25. Der Aufbau setzt bei der letzten fertig verarbeiteten Seite fort. `more=false` beendet den Durchgang. Prüfe dann `counts.error` und `unavailable` auf fehlende Dateien. Ein erneuter Aufruf startet bei Bedarf einen weiteren Versuch für die fehlgeschlagenen PDFs. Nach zehn Fehlern pausiert die Brücke. `retry_remaining` zählt die noch ausstehenden Wiederholungen. Solange `more=true` ist, setzt der nächste Aufruf den Durchgang auch nach einem Neustart fort.
+1. Im Brückenfenster bei **PDF-Inhalte** auf **Freigeben** klicken. Mit der Werkzeuggruppe `pdf` oder `all-readonly` das Werkzeug `build_pdf_index` aufrufen. Wiederholen, solange `more` wahr ist. Pro Aufruf sind bis 250 Seiten möglich, je Datei bis 25. Der Aufbau setzt bei der letzten fertig verarbeiteten Seite fort. `more=false` beendet den Durchgang. Prüfe dann `counts.error` und `unavailable` auf fehlende Dateien. Ein erneuter Aufruf startet bei Bedarf einen weiteren Versuch für die fehlgeschlagenen PDFs. Nach zehn Fehlern pausiert die Brücke. `retry_remaining` zählt die noch ausstehenden Wiederholungen. Solange `more=true` ist, setzt der nächste Aufruf den Durchgang auch nach einem Neustart fort. Mehrspaltige Seiten liest der Index Spalte für Spalte. Einen Index aus einer älteren Version liest `build_pdf_index` beim nächsten Aufruf neu ein.
 2. `search_all_pdfs(query="rechtliches Gehör", phrase=true)` sucht die Wortfolge. `prefix=true` ergänzt den letzten Wortanfang. `title` filtert nach einem Titelteil, `reference_type` nach dem exakten Citavi-Typ. `limit` und `offset` blättern durch die Treffer. Angezeigte Randnummern sind Schätzungen. Vor dem Zitieren die Seite prüfen.
 3. Für die Suche ohne Makro zusätzlich **PDF-Index nach dem Schliessen 24 h offline freigeben** aktivieren und das Fenster normal schliessen. Erst jetzt funktioniert `offline=true` für dieses Projekt. Erneutes Verbinden widerruft die Freigabe. Zur vorzeitigen Sperre erneut verbinden und die zusätzliche Option ausgeschaltet lassen.
 
