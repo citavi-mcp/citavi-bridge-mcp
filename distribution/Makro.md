@@ -1,4 +1,4 @@
-# Citavi Bridge 1.3.0 als Makro
+# Citavi Bridge 1.3.1 als Makro
 
 > **Inoffizielle Erweiterung** · Citavi Bridge wird unabhängig von Lumivero entwickelt. Es besteht keine Partnerschaft mit dem Hersteller von Citavi. Eine offizielle Unterstützung oder Empfehlung durch Lumivero liegt nicht vor.
 
@@ -17,7 +17,7 @@ Prüfe vor dem Entpacken die SHA-256-Prüfsumme des ZIPs. Du brauchst Windows, C
 
 Beim ersten Mal lädt uv Python und weitere Bausteine aus dem Internet. Das kann einige Minuten dauern, ohne dass du einen Fortschritt siehst. Lass Claude Desktop so lange offen.
 
-Aktiviere die Erweiterung erneut. [Vollständige Anleitung mit typischen Pfaden und Hilfe](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.3.0/docs/KI-EINRICHTUNG.md)
+Aktiviere die Erweiterung erneut. [Vollständige Anleitung mit typischen Pfaden und Hilfe](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.3.1/docs/KI-EINRICHTUNG.md)
 
 ## Passenden Ordner wählen
 
@@ -43,7 +43,7 @@ Wähle deine Verbindung in der Liste oder über **Andere Verbindung wählen…**
 
 Bei falscher Projektwahl kannst du die Verbindung erneut auswählen. Nach einer erfolgreichen Bindung ist für einen Verbindungswechsel ein Neustart von Citavi nötig.
 
-Bei der ersten Bestätigung wird ein SHA-256-Prüfwert für die lokale Python-Umgebung unter `%LOCALAPPDATA%\CitaviBridge\RuntimeTrust` abgelegt. Bei jedem weiteren Start sagt der Dialog, dass die Umgebung unverändert ist. Hat sie sich geändert, stoppt der Start. Hast du uv oder Python selbst aktualisiert, lösche nur die im Dialog genannte Prüfdatei und bestätige die Verbindung neu. Weisst du von keinem Update, frage zuerst deine IT. Der Prüfwert schützt vor späteren Änderungen. Vertraue beim ersten Start nur deiner eigenen Einrichtung.
+Bei der ersten Bestätigung wird ein SHA-256-Prüfwert für die lokale Python-Umgebung unter `%LOCALAPPDATA%\CitaviBridge\RuntimeTrust` abgelegt. Bei jedem weiteren Start sagt der Dialog, dass die Umgebung unverändert ist. Hat sie sich geändert, zeigt der Dialog, was neu ist. Nach einem Update von Citavi Bridge, uv oder Python ist das normal. Vergleiche die Angaben und wähle **Neue Umgebung bestätigen**. Weisst du von keinem Update, wähle **Abbrechen** und frage deine IT. Ohne deine Bestätigung startet nichts. Eine beschädigte Prüfdatei lässt sich nicht per Klick ersetzen. Der Prüfwert schützt vor späteren Änderungen. Vertraue beim ersten Start nur deiner eigenen Einrichtung.
 
 **Vorschau für Citavi 7.5 unter Windows.** Die Startvariante wurde kompiliert und mit synthetischen Daten geprüft. Ein Test der Bedienung in einer laufenden Citavi-Sitzung steht aus. Verwende immer nur eine Variante gleichzeitig.
 
@@ -53,7 +53,7 @@ Zum Entfernen genügt es, das Brückenfenster zu schließen und die entpackte Ma
 
 Die Freigabe für **PDF-Inhalte** ist bei jedem Start aus. Nur bei Bedarf einschalten. Sie erlaubt auch Datei-Exporte und Sicherungen mit Anhängen. Bereits in Citavi gespeicherte Wissenselemente und frühere Kopien bleiben lesbar. Die Schreibfreigabe ist davon getrennt. Sie erlaubt der KI, geprüfte Pläne auszuführen. Mit dem Häkchen **Jede Änderung einzeln bestätigen** zeigt das Fenster vorher alle alten und neuen Werte und wartet auf deinen Klick auf **Anwenden**. Das Häkchen ist am Anfang aus, und das Fenster merkt sich deine Wahl. Vor dem Löschen eines Anhangs, dem Aufheben einer Speichersperre und dem Schreiben mit einer ungeprüften Citavi-Version fragt es immer. Beim Start werden entbehrliche Exporte abgeschlossener Sitzungen nach 48 Stunden aufgeräumt.
 
-[Werkzeuge und Argumente](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.3.0/docs/WERKZEUGE.md) · [MIT und Hinweise zu ClaudeCitavi von Dennis Hertell](../NOTICE.md)
+[Werkzeuge und Argumente](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.3.1/docs/WERKZEUGE.md) · [MIT und Hinweise zu ClaudeCitavi von Dennis Hertell](../NOTICE.md)
 
 ## Hilfe zur Brücke
 

@@ -6,7 +6,7 @@ public static class CitaviMacro
     private static int busy;
     private static string approvedRuntime;
     internal static bool FromAddOn;
-    private const string RuntimeChanged = "Die Python-Umgebung hat sich gerade geändert. Die Verbindung wurde nicht gestartet. " +
+    internal const string RuntimeChanged = "Die Python-Umgebung hat sich gerade geändert. Die Verbindung wurde nicht gestartet. " +
         "Warte, bis Claude eine laufende Einrichtung oder Aktualisierung abgeschlossen hat, und verbinde erneut.";
 
     internal static BridgeBinding Binding
@@ -79,28 +79,36 @@ public static class CitaviMacro
                 totalButtonsWidth += Math.Max(96, pref.Width) + 8;
                 maxButtonHeight = Math.Max(maxButtonHeight, pref.Height);
             }
-            int clientWidth = Math.Max(560, totalButtonsWidth + 48);
+            // The width follows the font, which Windows enlarges on high-resolution screens.
+            int clientWidth = Math.Max(Math.Max(560, dlg.Font.Height * 43), totalButtonsWidth + 48);
             int textWidth = clientWidth - 32;
             var text = new Label {
                 Text = body,
-                Dock = DockStyle.Fill,
-                AutoSize = false,
-                MaximumSize = new System.Drawing.Size(textWidth, 0)
+                AutoSize = true,
+                MaximumSize = new System.Drawing.Size(textWidth, 0),
+                Font = dlg.Font,
+                UseMnemonic = false
             };
-            var measured = TextRenderer.MeasureText(body, dlg.Font, new System.Drawing.Size(textWidth, 0), TextFormatFlags.WordBreak);
-            int clientHeight = Math.Max(165, Math.Min(520, measured.Height + maxButtonHeight + 72));
+            var view = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Margin = Padding.Empty };
+            view.Controls.Add(text);
+            var measured = text.GetPreferredSize(new System.Drawing.Size(textWidth, 0));
+            // Nothing may be cut off silently: if the screen is too low for the text, it scrolls and the buttons stay visible.
+            var screen = owner != null ? Screen.FromHandle(owner.Handle) : Screen.PrimaryScreen;
+            int needed = measured.Height + maxButtonHeight + 72 + bar.Margin.Vertical + (list != null ? 130 : 0);
+            int available = screen.WorkingArea.Height - SystemInformation.CaptionHeight - 24;
+            int clientHeight = Math.Max(165, Math.Min(needed, available));
+            if (needed > available) clientWidth += SystemInformation.VerticalScrollBarWidth;
             if (list != null)
             {
                 layout.RowCount = 3;
                 layout.RowStyles[0] = new RowStyle(SizeType.Absolute, measured.Height + 12);
                 layout.RowStyles.Insert(1, new RowStyle(SizeType.Percent, 100F));
-                clientHeight += 130;
                 layout.Controls.Add(list, 0, 1);
             }
             dlg.ClientSize = new System.Drawing.Size(clientWidth, clientHeight);
             if (defaultBtn != null) dlg.AcceptButton = defaultBtn;
             if (cancelBtn != null) dlg.CancelButton = cancelBtn;
-            layout.Controls.Add(text, 0, 0);
+            layout.Controls.Add(view, 0, 0);
             layout.Controls.Add(bar, 0, layout.RowCount - 1);
             dlg.Controls.Add(layout);
             dlg.ShowDialog(owner);
@@ -157,20 +165,20 @@ public static class CitaviMacro
             next.CheckActiveProject(origin);
             var runtime = next.Verify();
             string trustFile = next.TrustFile();
-            next.CheckTrust(trustFile, runtime, false);
+            // Null on the first start and while nothing has changed. CheckTrust refuses a damaged pin.
+            string oldPin = next.ChangedPin(trustFile, runtime);
+            if (oldPin == null) next.CheckTrust(trustFile, runtime, false);
             if (ShowChoiceDialog(origin,
                 "Citavi Bridge " + BridgeSession.BridgeVersion,
-                "Verbindung mit „" + next.Name + "“ starten?\nModus: " + BridgeBinding.Describe(next.Mode) +
-                (beside ? "\n\nTestmodus · In Citavi weiterarbeiten. Während eines Schreibauftrags sind die Projektfenster gesperrt." : "") +
-                "\n\n" + BridgeBinding.TrustNote(trustFile) +
-                "\n\nNur eigene, vertrauenswürdige Ordner bestätigen. Gestartet werden\n" +
-                next.Python + "\n" + next.Bootstrap + "\n\nPython-Prüfsumme\n" + runtime,
-                new[] { "Verbindung starten", "Abbrechen" },
+                next.StartText(trustFile, runtime, oldPin, beside),
+                new[] { oldPin == null ? "Verbindung starten" : "Neue Umgebung bestätigen", "Abbrechen" },
                 1, 1) != 0) return;
             // The user could have switched windows or changed the connection during the dialog.
             next.CheckActiveProject(origin);
             if (runtime != next.Verify()) throw new InvalidDataException(RuntimeChanged);
+            if (oldPin != null) next.ReplacePin(trustFile, oldPin, runtime);
             next.CheckTrust(trustFile, runtime, true);
+            next.RememberParts(trustFile, runtime);
             next.CheckActiveProject(origin);
             if (selected == null) selected = next;
             approvedRuntime = runtime;
@@ -467,17 +475,27 @@ internal sealed class BridgeBinding
 
     private string RuntimeFingerprint()
     {
+        string about;
+        return TextHash(RuntimeParts(out about));
+    }
+
+    // Four hashes in a fixed order: launcher and settings written by uv, then the base interpreter and its library.
+    // "about" repeats what the environment says about itself. It is shown to the person and never trusted.
+    private string RuntimeParts(out string about)
+    {
         string cfg = Local(Path.Combine(Connection, @"Python-Umgebung\pyvenv.cfg"));
-        string contents;
+        string contents = null;
         using (var input = System.IO.File.OpenRead(cfg))
         {
             Require(input.Length <= 65536);
             using (var reader = new StreamReader(input, new UTF8Encoding(false, true)))
-                contents = reader.ReadToEnd();
+                try { contents = reader.ReadToEnd(); }
+                catch (DecoderFallbackException) { }
         }
+        Require(contents != null);
         string[] lines = contents.Split('\n');
         Require(Setting(lines, "implementation") == "CPython" &&
-            System.Text.RegularExpressions.Regex.IsMatch(Setting(lines, "version_info"), @"\A3\.12(\.\d+)?\z") &&
+            System.Text.RegularExpressions.Regex.IsMatch(Setting(lines, "version_info"), @"\A3\.12(\.[0-9]{1,3})?\z") &&
             Setting(lines, "include-system-site-packages") == "false");
         string home = Setting(lines, "home");
         Require(home.Length > 3 && Char.IsLetter(home[0]) && home[1] == ':' && home[2] == '\\' &&
@@ -493,8 +511,17 @@ internal sealed class BridgeBinding
             Require(String.Equals(directory, Path.GetFullPath(uv), StringComparison.OrdinalIgnoreCase) &&
                 Path.GetFileName(home).StartsWith("cpython-3.12-", StringComparison.OrdinalIgnoreCase));
         }
-        return TextHash(ExecutableHash(Local(Python)) + TextHash(contents) +
-            ExecutableHash(Path.Combine(home, "python.exe")) + ExecutableHash(Path.Combine(home, "python312.dll")));
+        // Only short version numbers are repeated, so the settings file cannot put its own wording into the dialog.
+        var uvVersion = System.Text.RegularExpressions.Regex.Match(contents, @"(?m)^uv[ \t]*=[ \t]*([0-9]{1,4}(\.[0-9]{1,4}){1,3})[ \t]*\r?$");
+        string parts = ExecutableHash(Local(Python)) + TextHash(contents) +
+            ExecutableHash(Path.Combine(home, "python.exe")) + ExecutableHash(Path.Combine(home, "python312.dll"));
+        // The library states its own version. The settings file could still name an older or a wrong one.
+        string pythonVersion = System.Diagnostics.FileVersionInfo.GetVersionInfo(Path.Combine(home, "python312.dll")).ProductVersion ?? "";
+        if (!System.Text.RegularExpressions.Regex.IsMatch(pythonVersion, @"\A3\.12\.[0-9]{1,3}\z")) pythonVersion = "mit unbekannter Version";
+        about = "Umgebung vom " + System.IO.File.GetLastWriteTime(cfg).ToString("dd.MM.yyyy 'um' HH:mm", System.Globalization.CultureInfo.InvariantCulture) +
+            (uvVersion.Success ? ", erstellt mit uv " + uvVersion.Groups[1].Value : "") + "\nPython " + pythonVersion + " in " +
+            new String(home.Select(c => Char.IsControl(c) || Char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format ? '?' : c).ToArray());
+        return parts;
     }
 
     internal string TrustFile()
@@ -518,7 +545,98 @@ internal sealed class BridgeBinding
               "Mit deiner Bestätigung wird sie gespeichert und bei jedem weiteren Start verglichen.";
     }
 
-    // First use is explicitly confirmed in the UI. Never silently replace an existing pin.
+    internal string StartText(string trustFile, string runtime, string oldPin, bool beside)
+    {
+        return (oldPin == null ? "" : ChangeNote(trustFile, runtime, oldPin) + "\n\n") +
+            "Verbindung mit „" + Name + "“ starten?\nModus: " + Describe(Mode) +
+            (beside ? "\n\nTestmodus · In Citavi weiterarbeiten. Während eines Schreibauftrags sind die Projektfenster gesperrt." : "") +
+            (oldPin == null ? "\n\n" + TrustNote(trustFile) : "") +
+            "\n\nNur eigene, vertrauenswürdige Ordner bestätigen. Gestartet werden\n" + Python + "\n" + Bootstrap +
+            "\n\nPython-Prüfsumme\n" + (oldPin == null ? runtime : "bisher " + oldPin + "\nneu " + runtime);
+    }
+
+    private string ChangeNote(string path, string fingerprint, string oldPin)
+    {
+        string about, now = RuntimeParts(out about), before = SavedParts(path, oldPin);
+        if (TextHash(now) != fingerprint) throw new InvalidDataException(CitaviMacro.RuntimeChanged);
+        string what = "Einzelheiten zum letzten Start sind nicht gespeichert.";
+        if (before != null)
+        {
+            bool python = now.Substring(128) != before.Substring(128);
+            what = now.Substring(0, 128) == before.Substring(0, 128)
+                ? "Geändert ist Python selbst. Die von uv erstellte Umgebung ist gleich geblieben."
+                : python ? "Geändert sind die von uv erstellte Umgebung und Python selbst."
+                : "Geändert ist die von uv erstellte Umgebung. Python selbst ist gleich geblieben.";
+        }
+        return "Die Python-Umgebung hat sich seit dem letzten Start geändert.\n" + what + "\n" + about +
+            "\n\nDas ist normal, wenn du gerade Citavi Bridge, uv oder Python aktualisiert oder die Verbindung neu eingerichtet hast. " +
+            "Mit «Neue Umgebung bestätigen» wird die neue Prüfsumme gespeichert und die Verbindung gestartet.\n" +
+            "Weisst du von keinem Update? Dann wähle «Abbrechen» und frage deine IT.";
+    }
+
+    // Display only: the next dialog can say which part has changed. The values count only if they add up to the pin.
+    private static string SavedParts(string path, string pin)
+    {
+        try
+        {
+            string file = Path.ChangeExtension(path, ".parts");
+            if (!System.IO.File.Exists(file) || new FileInfo(Local(file)).Length != 256) return null;
+            string parts = System.IO.File.ReadAllText(file, Encoding.ASCII);
+            return parts.Length == 256 && TextHash(parts) == pin ? parts : null;
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        catch (InvalidDataException) { }
+        return null;
+    }
+
+    internal void RememberParts(string path, string fingerprint)
+    {
+        try
+        {
+            if (SavedParts(path, fingerprint) != null) return;
+            string about, now = RuntimeParts(out about);
+            if (TextHash(now) != fingerprint) return;
+            string file = Path.ChangeExtension(path, ".parts");
+            System.IO.File.Delete(file);
+            using (var stream = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                stream.Write(Encoding.ASCII.GetBytes(now), 0, now.Length);
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        catch (InvalidDataException) { }
+    }
+
+    // The stored pin if it is intact and differs, otherwise null. Nothing is changed here.
+    internal string ChangedPin(string path, string fingerprint)
+    {
+        if (!System.IO.File.Exists(path) || new FileInfo(Local(path)).Length != 64) return null;
+        string pin = System.IO.File.ReadAllText(path, Encoding.ASCII);
+        return pin != fingerprint && System.Text.RegularExpressions.Regex.IsMatch(pin, @"\A[0-9a-f]{64}\z") ? pin : null;
+    }
+
+    // Only after the person has confirmed the change in the dialog. The file must still hold the pin shown there.
+    internal void ReplacePin(string path, string shown, string fingerprint)
+    {
+        using (var stream = new FileStream(Local(path), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var data = new byte[64];
+            if (stream.Length != 64 || stream.Read(data, 0, 64) != 64 || Encoding.ASCII.GetString(data) != shown)
+                throw new InvalidDataException(PinRefused(path));
+            stream.Position = 0;
+            stream.Write(Encoding.ASCII.GetBytes(fingerprint), 0, 64);
+            stream.Flush(true);
+        }
+    }
+
+    private static string PinRefused(string path)
+    {
+        return "Die gespeicherte Prüfsumme der Python-Umgebung ist beschädigt oder wurde gerade geändert. Die Verbindung wurde nicht gestartet.\n\n" +
+            "Verbinde erneut. Kommt die Meldung wieder, lösche nur diese Prüfdatei und bestätige die Umgebung neu:\n" + path +
+            "\n\nWeisst du von keinem Update? Dann lösche nichts und frage deine IT.";
+    }
+
+    // First use is explicitly confirmed in the UI. Never replace an existing pin here.
     internal void CheckTrust(string path, string fingerprint, bool confirmed)
     {
         if (!System.IO.File.Exists(path))
@@ -533,9 +651,7 @@ internal sealed class BridgeBinding
             return;
         }
         if (new FileInfo(Local(path)).Length != 64 || System.IO.File.ReadAllText(path) != fingerprint)
-            throw new InvalidDataException("Die Python-Umgebung stimmt nicht mehr mit der gespeicherten Prüfsumme überein. Die Verbindung wurde nicht gestartet.\n\n" +
-                "Hast du gerade uv oder Python aktualisiert oder die Verbindung neu eingerichtet? Dann ist das normal. Lösche nur diese Prüfdatei und verbinde erneut:\n" + path +
-                "\n\nWeisst du von keinem Update? Dann lösche nichts und frage deine IT.");
+            throw new InvalidDataException(PinRefused(path));
     }
 
     private static readonly Dictionary<string,string> PinnedKit = new Dictionary<string,string> {

@@ -2,6 +2,17 @@
 
 Zur Installation der aktuellen Version siehe die [Startseite](../README.md).
 
+## Neu in 1.3.1
+
+Diese Version ist mit automatischen Tests und den Citavi-Programmbibliotheken geprüft, aber noch nicht in einem laufenden Citavi. Probiere Änderungen zuerst mit einem Testprojekt aus.
+
+- Hat sich die Python-Umgebung seit dem letzten Start geändert, zeigt Citavi, was neu ist, und du bestätigst sie mit einem Klick. Bisher musstest du dafür eine Prüfdatei löschen. Ohne deine Bestätigung startet weiterhin nichts.
+- `setup_update` und `setup_rebind` sagen vorher, dass Citavi danach fragen wird. Das kommt vor, wenn uv oder Python seit dem letzten Start aktualisiert wurde.
+- Eine beschädigte Prüfdatei wird weiterhin abgewiesen und nie per Klick ersetzt.
+- Die Dialoge des Add-ons schneiden lange Texte nicht mehr ab, auch nicht bei vergrösserter Anzeige in Windows.
+
+Die Brücke selbst ist unverändert. Lies [Update und Hilfe](KI-EINRICHTUNG.md#update-und-hilfe), bevor du aktualisierst.
+
 ## Neu in 1.3.0
 
 Diese Version ist mit automatischen Tests und den Citavi-Programmbibliotheken geprüft, aber noch nicht in einem laufenden Citavi. Probiere Änderungen zuerst mit einem Testprojekt aus.

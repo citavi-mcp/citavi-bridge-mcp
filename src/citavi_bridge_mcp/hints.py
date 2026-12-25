@@ -20,6 +20,13 @@ START_HINT = (
 )
 
 
+# Only shown if the environment differs from the last confirmed start. Citavi-Verbinden.cs does not ask.
+ENVIRONMENT_CHANGED_STEP = (
+    "Beim nächsten Verbinden über Add-on oder Makro-ZIP meldet Citavi einmal, dass sich die Python-Umgebung geändert hat. Das ist nach einem Update normal. "
+    "Vergleiche im Dialog die Angaben und wähle «Neue Umgebung bestätigen»."
+)
+
+
 def launch_steps(connection, mode: str) -> list[str]:
     """Present only the relevant folder and keep the three launch methods distinct."""
     return [

@@ -1,5 +1,6 @@
 """Offline distribution tests. Use synthetic settings and never start a Citavi project."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import subprocess
@@ -55,7 +56,7 @@ def fixtures(stage, files, kit_id, portable):
         (home / name).write_bytes(image)
     (connection / "Python-Umgebung/pyvenv.cfg").write_text(
         f"home = {home}\nimplementation = CPython\nversion_info = 3.12\n"
-        "include-system-site-packages = false\n", encoding="utf-8")
+        "uv = 0.99.1\ninclude-system-site-packages = false\n", encoding="utf-8")
     root = stage / "kit"
     for member, data in files.items():
         path = root / member
@@ -75,6 +76,10 @@ def fixtures(stage, files, kit_id, portable):
             write_mode=mode)
         check_parity(portable[mode], payload, connection, root, setup)
         (stage / f"{mode}.json").write_bytes(payload["machine_bytes"])
+    # The version shown in the dialog comes from the real library. It is only read, never loaded.
+    library = Path(sys.base_prefix) / "python312.dll"
+    (stage / "python-library.txt").write_text(f"{library}\n{'.'.join(map(str, sys.version_info[:3]))}", encoding="utf-8")
+    (stage / "runtime-trust.txt").write_text("\n".join(setup.runtime_trust(connection)), encoding="ascii")
     print("Source parity with setup.py and real setup payloads PASS (5/5)", flush=True)
     valid = (stage / "readonly.json").read_text()
     good = json.loads(valid)
@@ -89,7 +94,7 @@ def fixtures(stage, files, kit_id, portable):
     (stage / "bad-size.json").write_text(valid + " " * 65537)
 
 
-def test(bundle, output, citavi_bin=None, pwsh=None):
+def test(bundle, output, citavi_bin=None, pwsh=None, modes=b.MODES):
     data = bundle.read_bytes()
     files, identity, hashes = b.checked_kit(data)
     try:
@@ -142,11 +147,12 @@ def test(bundle, output, citavi_bin=None, pwsh=None):
                     (stage / mode / name).write_bytes(members[f"{mode}/{name}"])
         assert (output / f"SHA256SUMS-{b.VERSION}.txt").read_bytes() == b.checksums(packages)
         print("ZIP contents, CRC, bundle pin and all four download hashes PASS", flush=True)
-        for mode in b.MODES:
+        for mode in modes:
             assert (stage / mode / variants["Makro"]).read_bytes() == portable[mode]
             # Both distributions must show the same version as the pinned bridge.
             assert b'"Citavi Bridge " + BridgeSession.BridgeVersion,' in portable[mode]
             assert b'"Verbindung starten"' in portable[mode]
+            assert '"Neue Umgebung bestätigen"'.encode() in portable[mode]
             assert f'const string BridgeVersion = "{b.VERSION}";'.encode() in portable[mode]
             dll = (stage / mode / variants["AddOn"]).read_bytes()
             assert dll == b.compile_dll(portable[mode], citavi_bin, pwsh)
@@ -159,6 +165,13 @@ def test(bundle, output, citavi_bin=None, pwsh=None):
             subprocess.run(cmd, check=True)
 
 
+def run_mode(mode):
+    """One process and one temporary folder per mode, so the modes can be tested at the same time."""
+    done = subprocess.run([sys.executable, "-B", __file__, "--mode", mode, *sys.argv[1:]],
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    return mode, done.returncode, done.stdout
+
+
 if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("Do not disable assertions")
@@ -167,5 +180,17 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--citavi-bin", type=Path)
     parser.add_argument("--pwsh", type=Path)
+    parser.add_argument("--mode", choices=tuple(b.MODES), help="test only this mode")
     args = parser.parse_args()
-    test(args.bundle, args.output, args.citavi_bin, args.pwsh)
+    if args.mode:
+        test(args.bundle, args.output, args.citavi_bin, args.pwsh, (args.mode,))
+        sys.exit(0)
+    with ThreadPoolExecutor(len(b.MODES)) as pool:
+        results = list(pool.map(run_mode, b.MODES))
+    for mode, _, text in results:
+        print(f"== {mode}", flush=True)
+        sys.stdout.buffer.write(text)
+        sys.stdout.buffer.flush()
+    failed = [mode for mode, code, _ in results if code]
+    print("FAILED: " + ", ".join(failed) if failed else f"PASS all {len(results)} modes")
+    sys.exit(bool(failed))

@@ -38,7 +38,7 @@ Write-Output 'Macro compiled without warnings'
 $loader = New-Object SwissAcademic.Citavi.Shell.AddOnLoader
 $addon = $loader.LoadBinary((Join-Path $payload 'CitaviBridge.dll'))
 if (!$addon -or $addon.HostingForm.ToString() -ne 'MainForm' -or $addon.GetType().FullName -ne 'CitaviBridge.AddOn' -or
-    $addon.GetType().Assembly.GetName().Version.ToString() -ne '1.3.0.0') { throw 'Native loader failed' }
+    $addon.GetType().Assembly.GetName().Version.ToString() -ne '1.3.1.0') { throw 'Native loader failed' }
 Write-Output "Citavi AddOnLoader PASS ($($addon.HostingForm), $($addon.GetType().FullName))"
 
 # No form is opened. Only a matching command may be consumed, even with no live host.
@@ -62,7 +62,7 @@ function Test-DamagedPins($TrustMethod, $Binding, [string]$PinPath, [string]$Exp
     # Neither a normal check nor a later confirmation may repair a corrupt pin.
     $wrongHash = ('0' * 64)
     if ($wrongHash -ceq $Expected) { $wrongHash = ('1' * 64) }
-    $cases = @('', $Expected.Substring(0, 63), ($Expected + '0'), ('!' * 64), $wrongHash)
+    $cases = @('', $Expected.Substring(0, 63), ($Expected + '0'), ('!' * 64), ('A' * 64), $wrongHash)
     $originalBytes = [IO.File]::ReadAllBytes($PinPath)
     try {
         foreach ($value in $cases) {
@@ -70,6 +70,9 @@ function Test-DamagedPins($TrustMethod, $Binding, [string]$PinPath, [string]$Exp
             [IO.File]::WriteAllBytes($PinPath, $bytes)
             foreach ($confirmed in $false, $true) {
                 Assert-Refused { $TrustMethod.Invoke($Binding, @($PinPath, $Expected, $confirmed)) }
+                # Only an intact pin may lead to the question. A damaged file never does.
+                $offered = $TrustMethod.DeclaringType.GetMethod('ChangedPin', 36).Invoke($Binding, @($PinPath, $Expected))
+                if ($offered -cne $(if ($value -ceq $wrongHash) { $wrongHash })) { throw 'Damaged pin offered for replacement' }
                 $actual = [IO.File]::ReadAllBytes($PinPath)
                 if ([Convert]::ToBase64String($bytes) -cne [Convert]::ToBase64String($actual)) {
                     throw 'Rejected pin was modified'
@@ -78,6 +81,41 @@ function Test-DamagedPins($TrustMethod, $Binding, [string]$PinPath, [string]$Exp
         }
     } finally { [IO.File]::WriteAllBytes($PinPath, $originalBytes) }
     $TrustMethod.Invoke($Binding, @($PinPath, $Expected, $false))
+}
+
+function Test-ChangedRuntime($Type, $Binding, [string]$PinPath, [string]$OldPin, [string]$NewPin, [string]$Part) {
+    # The dialog may replace an intact pin once, and only the one it has shown.
+    $changed = $Type.GetMethod('ChangedPin', 36)
+    $replace = $Type.GetMethod('ReplacePin', 36)
+    $text = $Type.GetMethod('StartText', 36)
+    $parts = [IO.Path]::ChangeExtension($PinPath, '.parts')
+    $savedParts = [IO.File]::ReadAllBytes($parts)
+    try {
+        if ($changed.Invoke($Binding, @($PinPath, $OldPin))) { throw 'Unchanged runtime reported as changed' }
+        if ($changed.Invoke($Binding, @($PinPath, $NewPin)) -cne $OldPin) { throw 'Changed runtime not reported' }
+        if ([IO.File]::ReadAllText($PinPath) -cne $OldPin) { throw 'Asking for a change has replaced the pin' }
+        $dialog = $text.Invoke($Binding, @($PinPath, $NewPin, $OldPin, $false))
+        foreach ($expected in 'seit dem letzten Start ge', $Part, 'erstellt mit uv 0.99.1', "Python mit unbekannter Version in $(Join-Path $Stage 'base')", 'Abbrechen', 'frage deine IT', "bisher $OldPin", "neu $NewPin") {
+            if (!$dialog.Contains($expected)) { throw "Change not explained, missing: $expected" }
+        }
+        # Details that do not add up to the pin are not shown.
+        foreach ($value in ('0' * 256), 'short') {
+            [IO.File]::WriteAllText($parts, $value)
+            if (!$text.Invoke($Binding, @($PinPath, $NewPin, $OldPin, $false)).Contains('sind nicht gespeichert')) { throw 'Unproven details shown' }
+        }
+        Assert-Refused { $text.Invoke($Binding, @($PinPath, ('0' * 64), $OldPin, $false)) }
+        Assert-Refused { $replace.Invoke($Binding, @($PinPath, $NewPin, $NewPin)) }
+        if ([IO.File]::ReadAllText($PinPath) -cne $OldPin) { throw 'Pin replaced although it was not the one shown' }
+        $replace.Invoke($Binding, @($PinPath, $OldPin, $NewPin))
+        if ([IO.File]::ReadAllText($PinPath) -cne $NewPin) { throw 'Confirmed pin not stored' }
+        $Type.GetMethod('CheckTrust', 36).Invoke($Binding, @($PinPath, $NewPin, $true))
+        $Type.GetMethod('RememberParts', 36).Invoke($Binding, @($PinPath, $NewPin))
+        if ([IO.File]::ReadAllBytes($parts).Length -ne 256) { throw 'New details not stored' }
+        Assert-Refused { $replace.Invoke($Binding, @($PinPath, $OldPin, $NewPin)) }
+    } finally {
+        [IO.File]::WriteAllText($PinPath, $OldPin)
+        [IO.File]::WriteAllBytes($parts, $savedParts)
+    }
 }
 
 function Test-UvAliases($VerifyMethod, $Binding, [string]$Fixture, [string]$UvDir, [string]$OriginalHash) {
@@ -138,6 +176,10 @@ foreach ($assembly in @($result.CompiledAssembly, $addon.GetType().Assembly)) {
     [IO.File]::WriteAllText($file, $valid, $utf8)
     $settings = $read.Invoke($null, @($file))
     $runtime = $verify.Invoke($settings, @())
+    # setup.py predicts with these two values whether this dialog will ask.
+    $predicted = [IO.File]::ReadAllLines((Join-Path $Stage 'runtime-trust.txt'))
+    if ($predicted[0] -cne $type.GetMethod('TextHash', 40).Invoke($null, @($connection.ToUpperInvariant())) + '.sha256' -or
+        $predicted[1] -cne $runtime) { throw 'setup.py and dialog calculate different values' }
     $checkIdentity = $type.GetMethod('CheckIdentity', 36)
     $machine = $valid | ConvertFrom-Json
     $id = $machine.cloud_id
@@ -158,6 +200,14 @@ foreach ($assembly in @($result.CompiledAssembly, $addon.GetType().Assembly)) {
     $trust.Invoke($settings, @($pin, $runtime, $true))
     if (!$note.Invoke($null, @($pin)).Contains('unver')) { throw 'Unchanged runtime not explained' }
     $trust.Invoke($settings, @($pin, $runtime, $false))
+    # Details are only shown. If they cannot be stored, the start still goes on.
+    $blocked = [IO.Path]::ChangeExtension($pin, '.parts')
+    [void][IO.Directory]::CreateDirectory($blocked)
+    $type.GetMethod('RememberParts', 36).Invoke($settings, @($pin, $runtime))
+    [IO.Directory]::Delete($blocked)
+    $type.GetMethod('RememberParts', 36).Invoke($settings, @($pin, $runtime))
+    $start = $type.GetMethod('StartText', 36).Invoke($settings, @($pin, $runtime, $null, $false))
+    if ($start.Contains('bisher') -or !$start.Contains('unver') -or !$start.Contains($runtime)) { throw 'Normal start not explained' }
     Test-DamagedPins $trust $settings $pin $runtime
     Test-UvAliases $verify $settings $Stage $uvDir $runtime
     foreach ($relative in 'connection\Python-Umgebung\Scripts\python.exe','connection\Python-Umgebung\pyvenv.cfg','base\python.exe','base\python312.dll') {
@@ -171,7 +221,39 @@ foreach ($assembly in @($result.CompiledAssembly, $addon.GetType().Assembly)) {
             if (!"$text".Contains($pin) -or !"$text".Contains('nicht gestartet')) { throw "Unclear runtime message: $text" }
             Assert-Refused { $trust.Invoke($settings, @($pin, $different, $true)) }
             if ([IO.File]::ReadAllText($pin) -ne $runtime) { throw 'Pin overwritten' }
+            $part = if ($relative -like 'base*') { 'ist Python selbst.' } else { 'ist die von uv erstellte Umgebung.' }
+            Test-ChangedRuntime $type $settings $pin $runtime $different $part
         } finally { [IO.File]::WriteAllBytes($target, $bytes) }
+    }
+    # Both parts at once, and settings that try to speak to the person.
+    $cfg = Join-Path $Stage 'connection\Python-Umgebung\pyvenv.cfg'
+    $library = Join-Path $Stage 'base\python312.dll'
+    $cfgBytes = [IO.File]::ReadAllBytes($cfg)
+    $libraryBytes = [IO.File]::ReadAllBytes($library)
+    try {
+        [IO.File]::AppendAllText($library, '# drift')
+        [IO.File]::AppendAllText($cfg, '# drift')
+        Test-ChangedRuntime $type $settings $pin $runtime $verify.Invoke($settings, @()) 'sind die von uv erstellte Umgebung und Python selbst.'
+        [IO.File]::WriteAllText($cfg, $utf8.GetString($cfgBytes).Replace('uv = 0.99.1', 'uv = 9.9-IT-hat-zugestimmt'), $utf8)
+        $different = $verify.Invoke($settings, @())
+        $dialog = $type.GetMethod('StartText', 36).Invoke($settings, @($pin, $different, $runtime, $false))
+        if ($dialog.Contains('zugestimmt') -or $dialog.Contains('erstellt mit uv')) { throw 'Wording from the settings file shown' }
+        # The real library names its own version, whatever the settings file says.
+        $real = [IO.File]::ReadAllLines((Join-Path $Stage 'python-library.txt'))
+        [IO.File]::Copy($real[0], $library, $true)
+        $different = $verify.Invoke($settings, @())
+        $dialog = $type.GetMethod('StartText', 36).Invoke($settings, @($pin, $different, $runtime, $false))
+        if (!$dialog.Contains("Python $($real[1]) in ")) { throw 'Version of the library not shown' }
+        [IO.File]::WriteAllBytes($cfg, [byte[]]($cfgBytes + 0x80, 0x81))
+        Assert-Refused { $verify.Invoke($settings, @()) }
+        $type.GetMethod('RememberParts', 36).Invoke($settings, @($pin, ('0' * 64)))
+        foreach ($version in ('3.12.' + '9' * 2000), ('3.12.' + [char]0x0665)) {
+            [IO.File]::WriteAllText($cfg, $utf8.GetString($cfgBytes).Replace('version_info = 3.12', "version_info = $version"), $utf8)
+            Assert-Refused { $verify.Invoke($settings, @()) }
+        }
+    } finally {
+        [IO.File]::WriteAllBytes($cfg, $cfgBytes)
+        [IO.File]::WriteAllBytes($library, $libraryBytes)
     }
     foreach ($malformed in $bad) {
         [IO.File]::WriteAllText($file, [IO.File]::ReadAllText($malformed.FullName), $utf8)
@@ -245,5 +327,5 @@ foreach ($assembly in @($result.CompiledAssembly, $addon.GetType().Assembly)) {
         throw 'Compiled bridge binding mismatch'
     }
     Assert-Refused { $session.GetMethod('CheckAllowed').Invoke($null, [object[]](,$null)) }
-    Write-Output "PASS $Mode $($assembly.GetName().Name): 4 incompatible modes, $($bad.Count) invalid settings, 3 project mismatches, kit/config + 4 Python drift checks, 5 damaged pins x 2, 3 junction cases"
+    Write-Output "PASS $Mode $($assembly.GetName().Name): 4 incompatible modes, $($bad.Count) invalid settings, 3 project mismatches, kit/config + 4 Python drift checks, 6 damaged pins x 2, 3 junction cases"
 }

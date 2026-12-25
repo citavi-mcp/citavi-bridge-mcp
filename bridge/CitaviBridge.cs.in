@@ -37,7 +37,7 @@ SOFTWARE.
 public static class CitaviMacro
 {
     public const string ImplementationVersion = "10.1-rc15";
-    public const string BridgeVersion = "1.3.0";
+    public const string BridgeVersion = "1.3.1";
     public const string Root = {{BRIDGE_ROOT_LITERAL}};
     public const string AllowedPath = {{PROJECT_PATH_LITERAL}};
     public const string AllowedName = {{PROJECT_NAME_LITERAL}};

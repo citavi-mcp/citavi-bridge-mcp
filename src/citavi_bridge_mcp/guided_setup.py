@@ -26,7 +26,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import StrictBool, StrictStr
 
-from .hints import PLAIN_LANGUAGE, launch_steps, setup_error_hint
+from .hints import ENVIRONMENT_CHANGED_STEP, PLAIN_LANGUAGE, launch_steps, setup_error_hint
 from .process_check import session_state
 from .provenance import compact_code, loaded_code
 from .safety import (
@@ -237,6 +237,7 @@ def build_setup_server(
     }
 
     state_box["read_test"] = False
+    state_box["citavi_will_ask"] = False
     configured_toolsets, toolsets_warning = resolve_toolsets()
     if toolsets_warning:
         print("Citavi Bridge: " + toolsets_warning, file=sys.stderr)
@@ -314,6 +315,7 @@ def build_setup_server(
             next_steps = [
                 f"1. Öffne in Citavi 7 das Projekt „{proj}“.",
                 *launch_steps(connection, mode),
+                *([ENVIRONMENT_CHANGED_STEP] if state_box["citavi_will_ask"] else []),
                 "4. Optional: Rufe jetzt schon 'bridge_status' auf, um die Verbindung sofort zu pruefen.",
                 "5. " + _TOOLSETS_HINT,
                 "6. Lade die Erweiterung nach Einrichtung oder Update einmal neu, damit Claude die vollständige Werkzeugliste erhält.",
@@ -630,6 +632,7 @@ def build_setup_server(
             state_box["read_test"] = False
             state_box["state"] = "initialized_reload_recommended"
             state_box["machine"] = res["machine"]
+            state_box["citavi_will_ask"] = res.get("citavi_will_ask", False)
             state_box["macro_path"] = str(connection / "Citavi-Verbinden.cs")
             payload = _status_payload()
             if res.get("cleanup_pending"):
@@ -741,6 +744,7 @@ def build_setup_server(
             state_box["read_test"] = False
             state_box["state"] = "initialized_reload_recommended"
             state_box["machine"] = res["machine"]
+            state_box["citavi_will_ask"] = res.get("citavi_will_ask", False)
             state_box["macro_path"] = str(connection / "Citavi-Verbinden.cs")
             payload = _status_payload()
             # Guided setup server registers ONLY setup tools (never operational tools), so reloading

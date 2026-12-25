@@ -2,7 +2,7 @@
 
 > **Inoffizielle Erweiterung** · Citavi Bridge wird unabhängig von Lumivero entwickelt. Es besteht keine Partnerschaft mit dem Hersteller von Citavi. Eine offizielle Unterstützung oder Empfehlung durch Lumivero liegt nicht vor.
 
-**Citavi Bridge 1.3.0 · Citavi 7.5 für Windows · Juristische Forschung**
+**Citavi Bridge 1.3.1 · Citavi 7.5 für Windows · Juristische Forschung**
 
 «Habe ich beim Basler Kommentar zum ZGB überall Jahr und Auflage eingetragen?» Für eine solche Prüfliste reichen die Literaturangaben. Beginne mit einem unkritischen Beispielprojekt. Die Brücke lässt Änderungen und PDF-Inhalte zunächst gesperrt.
 
@@ -25,7 +25,7 @@
 | Prüfpunkt | Was du tun kannst |
 | --- | --- |
 | Citavi-Projekt gefunden | Öffne das gewählte Projekt. Stimmen Name oder Speicherort nicht, wähle die passende Verbindung. |
-| Python-Umgebung bereit | Beim ersten Start warte einige Minuten. Meldet Claude in dieser Zeit einen Fehler, schalte die Erweiterung danach aus und wieder ein. Prüfe sonst `setup_status`, die Installation von uv und einen kurzen lokalen Verbindungsordner. Meldet Citavi eine geänderte Prüfsumme, folge dem Text im Dialog. |
+| Python-Umgebung bereit | Beim ersten Start warte einige Minuten. Meldet Claude in dieser Zeit einen Fehler, schalte die Erweiterung danach aus und wieder ein. Prüfe sonst `setup_status`, die Installation von uv und einen kurzen lokalen Verbindungsordner. Meldet Citavi nach einem Update eine geänderte Python-Umgebung, vergleiche die Angaben und wähle **Neue Umgebung bestätigen**. Weisst du von keinem Update, wähle **Abbrechen** und frage deine IT. |
 | Claude oder KI-Client verbunden | Öffne einen Chat mit aktivierter Erweiterung und rufe `bridge_status` auf. |
 | Erster Lesetest bestanden | Lass das Fenster offen und wiederhole den Lesetest. Bei einem Fehler kopiere die Diagnose. |
 
@@ -90,11 +90,11 @@ Bei `running` ist der Auftrag gestartet und nennt unter `data.archives_to_prune_
 
 1. Prüfe offene Speicheraufträge. Beende die Brücke und Citavi. Sichere den Verbindungsordner.
 2. Verwende das geprüfte Add-on-ZIP und die Erweiterung **derselben Version**. Starte `Installieren.ps1` erneut und wähle die bestehende `machine.json`. Das Skript wählt den Modus, prüft die DLL und bewahrt die bisherige Datei als `.bak` auf. Öffne die neue `.mcpb`, wähle denselben Verbindungsordner und bitte Claude um `setup_status` und bei Bedarf `setup_update`.
-3. Starte Citavi neu. Das Menü verwendet die geladene Add-on-DLL mit ihrer fest geprüften Brückenfassung. Ein zuvor im Makroeditor geöffnetes Makro bleibt dort unverändert. Starte es nicht zusätzlich.
+3. Starte Citavi neu. Hat das Update die Python-Umgebung verändert, kündigt `setup_update` an, dass Citavi beim nächsten Verbinden einmal danach fragt. Das kommt vor, wenn uv oder Python seit dem letzten Start aktualisiert wurde. Das Menü verwendet die geladene Add-on-DLL mit ihrer fest geprüften Brückenfassung. Ein zuvor im Makroeditor geöffnetes Makro bleibt dort unverändert. Starte es nicht zusätzlich.
 4. Die einmalige Aktualisierung der Werkzeugliste ist nötig, wenn Claude noch die fünf Einrichtungswerkzeuge anzeigt. Der laufende Einrichtungsprozess kann die vollständigen Werkzeuge erst nach einem Neustart anbieten. Schalte die Erweiterung einmal aus und ein oder starte Claude Desktop neu. Bei normalen Sitzungen entfällt das.
 5. Prüfe `bridge_status` und **Verbunden**. Bei abweichenden Versionen zuerst beide Komponenten abgleichen. Bei einer Sperre kein zweites Apply auslösen. `Diagnose kopieren` liefert nur den technischen Zustand. Prüfe vor dem Weitergeben trotzdem den kopierten Text.
 
-[Werkzeuge](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.3.0/docs/WERKZEUGE.md) · [Freigaben](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.3.0/docs/ZUGRIFF.md)
+[Werkzeuge](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.3.1/docs/WERKZEUGE.md) · [Freigaben](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.3.1/docs/ZUGRIFF.md)
 
 ## Optional im Add-on · In Citavi weiterarbeiten
 

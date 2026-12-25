@@ -4,7 +4,9 @@ from __future__ import annotations
 import argparse
 import base64
 import contextlib
+import ctypes
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -15,6 +17,7 @@ import sys
 import uuid
 
 from citavi_bridge_mcp.config import BRIDGE_IMPLEMENTATION_VERSION
+from citavi_bridge_mcp.hints import ENVIRONMENT_CHANGED_STEP
 from citavi_bridge_mcp.process_check import session_state
 from citavi_bridge_mcp.safety import (
     BridgeError,
@@ -98,6 +101,52 @@ def check_pyvenv_cfg(venv_dir: Path) -> str:
     if not re.search(r"(?m)^version(?:_info)?\s*=\s*3\.12(?:\.\d+)?\s*$", cfg):
         raise ValueError("Python environment must use Python 3.12")
     return cfg
+
+
+def _upper_like_dotnet(text: str) -> str:
+    """String.ToUpperInvariant. str.upper differs for some letters in folder names, such as ß, µ and the dotless ı."""
+    size = len(text.encode("utf-16-le")) // 2
+    buffer = ctypes.create_unicode_buffer(size + 1)
+    LCMAP_UPPERCASE = 0x200
+    if ctypes.WinDLL("kernel32").LCMapStringEx("", LCMAP_UPPERCASE, text, size, buffer, size, None, None, 0) != size:
+        raise OSError("LCMapStringEx failed")
+    return buffer.value
+
+
+def runtime_trust(connection: Path) -> tuple[str, str]:
+    """File name and value under which add-on and macro ZIP store the confirmed Python environment.
+
+    The same as TrustFile and RuntimeFingerprint in distribution/Entry.cs.in. Test-Packages.ps1 compares both.
+    """
+    def digest(data: bytes) -> str:
+        return hashlib.sha256(data).hexdigest()
+
+    env = connection / ENV_NAMES[0]
+    settings = (env / "pyvenv.cfg").read_bytes().removeprefix(b"\xef\xbb\xbf")
+    home = re.search(r"(?mi)^[ \t]*home[ \t]*=[ \t]*(.+?)[ \t]*\r?$", settings.decode("utf-8"))
+    if not home:
+        raise ValueError("No base interpreter in pyvenv.cfg")
+    files = ((env / "Scripts" / "python.exe").read_bytes(), settings,
+             (Path(home[1]) / "python.exe").read_bytes(), (Path(home[1]) / "python312.dll").read_bytes())
+    return digest(_upper_like_dotnet(str(connection)).encode("utf-8")) + ".sha256", digest("".join(map(digest, files)).encode("ascii"))
+
+
+def citavi_will_ask(connection: Path) -> bool:
+    """Whether Citavi will ask to confirm the environment, because it differs from the last confirmed start.
+
+    Only for the announcement after an update. If something cannot be read, nothing is announced: the dialog in Citavi
+    decides on its own and explains itself. The stored value is never written here.
+    """
+    local = os.environ.get("LOCALAPPDATA")
+    if not local:
+        return False
+    try:
+        name, value = runtime_trust(connection)
+        confirmed = (Path(local) / "CitaviBridge" / "RuntimeTrust" / name).read_bytes()
+    except (OSError, ValueError):
+        return False
+    # Citavi refuses a damaged value instead of asking.
+    return bool(re.fullmatch(rb"[0-9a-f]{64}", confirmed)) and confirmed != value.encode("ascii")
 
 
 def sync_environments(
@@ -981,6 +1030,9 @@ def rebind(
         "reload_required": reload_required,
         "instruction": instruction,
     }
+    if citavi_will_ask(connection):
+        out["citavi_will_ask"] = True
+        out["instruction"] += " " + ENVIRONMENT_CHANGED_STEP
     if tx_outcome.get("cleanup_pending"):
         out["cleanup_pending"] = tx_outcome["cleanup_pending"]
     return out
@@ -1094,6 +1146,9 @@ def update(
         f"Makro '{connection / 'Citavi-Verbinden.cs'}' neu laden und starten."
     )
     out = {"machine": machine, "instruction": instruction}
+    if citavi_will_ask(connection):
+        out["citavi_will_ask"] = True
+        out["instruction"] += " " + ENVIRONMENT_CHANGED_STEP
     if tx_outcome.get("cleanup_pending"):
         out["cleanup_pending"] = tx_outcome["cleanup_pending"]
         out["instruction"] += (
