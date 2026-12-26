@@ -79,7 +79,7 @@ Beginne mit der Leseverbindung. Sage der KI, welche Informationen sie anzeigen d
 
 Citavi Bridge **1.3.1** wurde mit **Citavi 7.5.0.3 für Windows** entwickelt. Die automatisierten Tests für die lokalen Modi verwenden die Programmierschnittstelle (SDK) dieser Version und eigens erstellte Testdaten. Für andere Citavi-Versionen ist die Kompatibilität nicht bestätigt.
 
-Version **1.3.1** ist mit automatischen Tests und den Citavi-Programmbibliotheken geprüft, aber noch nicht in einem laufenden Citavi. Probiere Änderungen zuerst mit einem Testprojekt aus.
+Version **1.3.1** ist mit automatischen Tests geprüft und in Citavi 7.5.0.3 mit einem echten Cloud-Projekt im Einsatz erprobt: verbinden, lesen, PDF-Text lesen, sichern sowie Titel, Personen, Reihen und Zeitschriften ändern und speichern. Dort noch nicht erprobt: Änderungen zurücknehmen, PDF anhängen, lokale Projekte, Start über das Makro, der Testmodus und die Nachfrage bei geänderter Python-Umgebung.
 
 **Lokaler Schreibmodus (experimentell)** · Verwende `LocalWrites` nur mit einer Kopie deines Projekts. Im Test für 1.3.1 wurde das Speichern simuliert. Der Praxistest mit einer lokalen Datei (`.ctv6`) steht noch aus. Er umfasst das Speichern, Schliessen, erneute Öffnen und Rückgängigmachen einer Änderung in Citavi.
 
