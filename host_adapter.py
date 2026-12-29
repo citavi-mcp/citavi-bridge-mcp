@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 from dataclasses import fields
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -19,7 +20,7 @@ from citavi_bridge_mcp import __version__
 from citavi_bridge_mcp.changes import operation_key
 from citavi_bridge_mcp.client import FileClient
 from citavi_bridge_mcp.config import BRIDGE_IMPLEMENTATION_VERSION, Config, TOKEN
-from citavi_bridge_mcp.hints import START_HINT, hint_for_code, launch_steps, setup_error_hint
+from citavi_bridge_mcp.hints import ENVIRONMENT_CHANGED_STEP, START_HINT, hint_for_code, launch_steps, setup_error_hint
 from citavi_bridge_mcp.process_check import session_state
 from citavi_bridge_mcp.provenance import loaded_code
 from citavi_bridge_mcp.safety import (
@@ -878,35 +879,154 @@ class SessionManager:
         return transport, extra
 
 
-def build_server(connection, identity=None, machine=None, *, root=ROOT, probe=None, toolsets=None, machine_sha: str | None = None):
-    from citavi_bridge_mcp.server import FOLDED_TOOLS, OPERATION_TOOLS, create_server
+SETUP_TOOLS = ("setup_status", "setup_initialize", "setup_update", "setup_rebind")
+
+_NEXT_STEP = {
+    "needs_initialization": "Die Verbindung ist noch nicht eingerichtet. Rufe setup_status auf und danach setup_initialize.",
+    "update_required": "Die Verbindung ist auf einem älteren Stand als die Erweiterung. Rufe setup_status auf und danach setup_update.",
+    "setup-busy": "Ein anderes Chatfenster richtet die Verbindung gerade ein oder aktualisiert sie. Warte, bis es fertig ist, "
+                  "und rufe das Werkzeug dann erneut auf.",
+    "blocked": "Die Verbindung liess sich nicht prüfen. Rufe setup_status auf.",
+    "extension_outdated": "Die Verbindung stammt von einer neueren Version als diese Erweiterung. Installiere die neuere "
+                          "Erweiterung oder beende dieses ältere Chatfenster. Es wird nichts geändert und nichts zurückgestuft.",
+}
+
+
+def _folder_state(connection: Path, root: Path) -> tuple[str, dict | None, str | None, str | None]:
+    """(state, machine, machine_sha, code) with exactly the checks of a fresh start."""
+    try:
+        state, _, _, machine, machine_sha = resolve_startup_with_sha(connection, root=root, allow_setup=True)
+        if state == "update_required":
+            import setup as setup_mod
+
+            if setup_mod.newer_release(machine):
+                return "extension_outdated", machine, machine_sha, "extension-outdated"
+        return state, machine, machine_sha, None
+    except BridgeError as exc:
+        busy = isinstance(exc.__cause__, BridgeError) and exc.__cause__.code == "client-lock-unavailable"
+        return ("setup-busy" if busy else "blocked"), None, None, exc.code
+    except (OSError, ValueError, KeyError, TypeError):
+        return "blocked", None, None, "connection-startup-failed"
+
+
+def _safety_id(machine: dict) -> str | None:
+    """The folder name of the bridge's own record, as CitaviMacro builds it."""
+    if machine.get("project_type") != "DesktopSQLite":
+        return machine.get("cloud_id")
+    import setup as setup_mod
+
+    path = setup_mod._upper_like_dotnet(str(machine.get("project_path")))
+    return "local-" + hashlib.sha256(path.encode("utf-8")).hexdigest()[:32].upper()
+
+
+class Runtime:
+    """One server process: not yet in operation, or bound to a SessionManager. It never goes back."""
+
+    def __init__(self, connection: Path, identity: str, root: Path, open_operation):
+        self.connection, self.identity, self.root = connection, identity, root
+        self.manager: SessionManager | None = None
+        self._open = open_operation  # (machine, machine_sha) -> SessionManager
+        self._lock = threading.Lock()
+
+    def switch(self) -> tuple[str, str | None]:
+        """("ready", None) once in operation, otherwise the state of the folder and the failed check."""
+        with self._lock:
+            if self.manager is not None:
+                return "ready", None
+            state, machine, machine_sha, code = _folder_state(self.connection, self.root)
+            if state != "ready":
+                return state, code
+            try:
+                self.manager = self._open(machine, machine_sha)
+            except (BridgeError, OSError, ValueError) as exc:
+                return "blocked", getattr(exc, "code", "connection-startup-failed")
+            return "ready", None
+
+    def require(self) -> SessionManager:
+        state, code = self.switch()
+        if state != "ready":
+            raise BridgeError("setup-required", hint=_NEXT_STEP.get(state, _NEXT_STEP["blocked"]))
+        return self.manager
+
+    def refusal(self) -> tuple[str, str | None] | None:
+        """Why an operating tool must not run now. A folder of another release counts as not set up."""
+        state, code = self.switch()
+        if state != "ready":
+            return state, code
+        try:
+            machine_settings_with_sha(self.connection, self.identity)
+        except BridgeError as exc:
+            if exc.details.get("stale_side") == "machine.json":
+                state, _, _, code = _folder_state(self.connection, self.root)
+                return ("update_required", exc.code) if state == "ready" else (state, code or exc.code)
+        except OSError:
+            pass  # The session manager judges a missing or unreadable machine.json itself.
+        return None
+
+    def acquire(self):
+        return self.require().acquire()
+
+    def acquire_write(self):
+        manager = self.require()
+        return manager.acquire_write(manager.sync_machine_from_disk().get("write_mode", "readonly"))
+
+    def session_id(self):
+        return self.manager.current_session_id() if self.manager is not None else None
+
+    def match_snapshot_project(self, value: str) -> bool:
+        return self.require().match_snapshot_project(value)
+
+    def match_snapshot_project_under_setup_lock(self, value: str) -> bool:
+        if self.manager is None:  # never switch here: switching takes setup.lock, which the caller holds
+            raise BridgeError("setup-required")
+        return self.manager.match_snapshot_project_under_setup_lock(value)
+
+
+def build_server(connection, identity=None, machine=None, *, root=ROOT, probe=None, toolsets=None, machine_sha: str | None = None,
+                 initial_state: str | None = None, uv_executable=None, sync_envs: bool = True):
+    """One server with one tool list. initial_state names a folder that is not in operation yet."""
+    from citavi_bridge_mcp.guided_setup import SETUP_INSTRUCTIONS, GuidedSetup
+    from citavi_bridge_mcp.server import FOLDED_TOOLS, OPERATION_TOOLS, create_server, result
+    from citavi_bridge_mcp.toolsets import resolve_toolsets
 
     connection = absolute(str(connection))
-    if identity is None or machine is None:
-        connection, identity, machine, machine_sha = startup_context_with_sha(connection, root=root)
-    elif machine_sha is None:
-        # Install BOTH validated machine dict and its digest from ONE single locked buffer read
-        # before registering tools (never pair a stale in-memory machine with a newer disk digest).
-        machine, machine_sha = machine_settings_with_sha(connection, identity)
+    if initial_state is None:
+        if identity is None or machine is None:
+            connection, identity, machine, machine_sha = startup_context_with_sha(connection, root=root)
+        elif machine_sha is None:
+            # Install BOTH validated machine dict and its digest from ONE single locked buffer read
+            # before registering tools (never pair a stale in-memory machine with a newer disk digest).
+            machine, machine_sha = machine_settings_with_sha(connection, identity)
+    elif identity is None:
+        identity = kit_identity(root)
 
-    # Validate canonical Logs/Clients path BEFORE creating audit directory or exclusively creating audit.ndjson.
-    logs_dir = exact_canonical_child(connection, "Logs")
-    logs_dir.mkdir(exist_ok=True)
-    exact_canonical_child(connection, "Logs", must_exist=True)
-    clients_dir = exact_canonical_child(connection, "Logs", "Clients")
-    clients_dir.mkdir(exist_ok=True)
-    exact_canonical_child(connection, "Logs", "Clients", must_exist=True)
-    run_id = uuid.uuid4().hex
-    directory = exact_canonical_child(connection, "Logs", "Clients", run_id)
-    directory.mkdir(exist_ok=False)
-    log = exact_canonical_child(connection, "Logs", "Clients", run_id, "audit.ndjson")
+    log_state: dict = {}
     audit_lock = threading.Lock()
-    with log.open("xb") as init_stream:
-        st_init = os.fstat(init_stream.fileno())
-        audit_file_id = (st_init.st_dev, st_init.st_ino)
-        init_stream.flush()
+
+    def open_log() -> None:
+        """Start this process's protocol. Not before operation: set-up must find the folder as the person left it."""
+        if log_state:
+            return
+        # Validate canonical Logs/Clients path BEFORE creating audit directory or exclusively creating audit.ndjson.
+        logs_dir = exact_canonical_child(connection, "Logs")
+        logs_dir.mkdir(exist_ok=True)
+        exact_canonical_child(connection, "Logs", must_exist=True)
+        clients_dir = exact_canonical_child(connection, "Logs", "Clients")
+        clients_dir.mkdir(exist_ok=True)
+        exact_canonical_child(connection, "Logs", "Clients", must_exist=True)
+        run_id = uuid.uuid4().hex
+        directory = exact_canonical_child(connection, "Logs", "Clients", run_id)
+        directory.mkdir(exist_ok=False)
+        log = exact_canonical_child(connection, "Logs", "Clients", run_id, "audit.ndjson")
+        with log.open("xb") as init_stream:
+            st_init = os.fstat(init_stream.fileno())
+            log_state.update(run_id=run_id, file_id=(st_init.st_dev, st_init.st_ino))
+            init_stream.flush()
 
     def record(event, *, session=None, **data):
+        if not log_state:
+            return
+        run_id, audit_file_id = log_state["run_id"], log_state["file_id"]
         line = (json.dumps({"utc": datetime.now(timezone.utc).isoformat(), "event": event,
                 "session": session, **data}, ensure_ascii=True) + "\n").encode()
         with audit_lock:
@@ -928,50 +1048,164 @@ def build_server(connection, identity=None, machine=None, *, root=ROOT, probe=No
                 if fd is not None:
                     os.close(fd)
 
-    record("server-start", session=None, kit_id=identity, remoteVerified=False)
-    manager = SessionManager(connection, identity, machine, audit_fn=record, probe=probe, machine_sha=machine_sha)
-    index_dir = exact_canonical_child(connection, "Index")
-    from citavi_bridge_mcp.toolsets import resolve_toolsets
-    _startup_ts, _ = resolve_toolsets(toolsets)
-    effective_write_mode = machine.get("write_mode", "readonly")
-    startup_write_registered = (
-        ("write" in _startup_ts)
-        and effective_write_mode in ALLOWED_WRITE_MODES
-        and machine.get("read_only") is False
-    )
+    def open_operation(fresh_machine: dict, fresh_sha: str | None) -> SessionManager:
+        open_log()
+        record("server-start", session=None, kit_id=identity, remoteVerified=False)
+        return SessionManager(connection, identity, fresh_machine, audit_fn=record, probe=probe, machine_sha=fresh_sha)
 
-    def _compute_reload_required(cur_machine: dict) -> bool:
-        configured_wants_write = (
-            cur_machine.get("write_mode", "readonly") in ALLOWED_WRITE_MODES
-            and cur_machine.get("read_only") is False
-        )
-        return ("write" in _startup_ts) and (startup_write_registered != configured_wants_write)
+    runtime = Runtime(connection, identity, Path(root), open_operation)
+    if initial_state is None:
+        runtime.manager = open_operation(machine, machine_sha)
+    index_dir = exact_canonical_child(connection, "Index")
+    _startup_ts, _ = resolve_toolsets(toolsets)
 
     def _current_write_state() -> tuple[bool, str]:
+        if runtime.manager is None or "write" not in _startup_ts:
+            return False, "readonly"
         try:
-            cur = manager.sync_machine_from_disk()
+            cur = runtime.manager.sync_machine_from_disk()
         except BridgeError:
             # Fail closed: missing or malformed machine.json immediately revokes write authorization.
             return False, "readonly"
         cur_mode = cur.get("write_mode", "readonly")
-        cur_ro = cur.get("read_only", True)
-        if startup_write_registered and cur_mode in ALLOWED_WRITE_MODES and cur_ro is False:
+        if cur_mode in ALLOWED_WRITE_MODES and cur.get("read_only", True) is False:
             return True, cur_mode
         return False, "readonly"
 
-    write_provider = (
-        (lambda: manager.acquire_write(manager.sync_machine_from_disk().get("write_mode", "readonly")))
-        if effective_write_mode in ALLOWED_WRITE_MODES and machine.get("read_only") is False
-        else None
-    )
+    guided = GuidedSetup(connection, identity, root=Path(root), existing_machine=machine, uv_executable=uv_executable,
+                         sync_envs=sync_envs, probe=probe, configured_toolsets=_startup_ts)
 
-    class _OperationalSetupController:
+    class _SetupController:
+        """The four set-up tools, in every state."""
+
         def __init__(self) -> None:
             self._lock = threading.Lock()
 
-        def status(self, *, verbose: bool = False) -> dict:
+        def note_read_test(self, passed: bool) -> None:
+            guided.state["read_test"] = passed
+
+        def _refused(self, code: str, hint: str, **data) -> dict:
             from citavi_bridge_mcp.provenance import compact_code
 
+            ready = runtime.manager is not None
+            return {"control": {"outcome": "rejected-before-publication", "code": code, "setup_mode": not ready,
+                                "adapter_read_only": not _current_write_state()[0], "remoteVerified": False,
+                                "hint": hint, "adapter_code": compact_code(loaded_code())}, "data": data}
+
+        def busy(self, reason: str) -> dict:
+            return self._refused("setup-update-busy", f"setup_update wartet, weil {reason}. Es wurde nichts geändert. "
+                                 "Schliesse den Auftrag ab oder kläre ihn zuerst im Projekt in Citavi.")
+
+        def _guided(self, state: str, machine: dict | None) -> None:
+            guided.state["state"] = state
+            if machine is not None:
+                guided.state["machine"] = machine
+
+        def _with_checklist(self, payload: dict) -> dict:
+            payload.setdefault("data", {})["checklist"] = guided.checklist(runtime.manager is not None)
+            if runtime.manager is not None and guided.state.get("next_steps") and not guided.state["read_test"]:
+                payload["data"].setdefault("next_steps", guided.state["next_steps"])
+            return payload
+
+        def status(self, *, verbose: bool = False) -> dict:
+            state, code = runtime.switch()
+            if state == "ready":
+                return self._with_checklist(self._operating_status(verbose=verbose))
+            if state in ("needs_initialization", "update_required"):
+                self._guided(state, _folder_state(connection, Path(root))[1])
+                return self._with_checklist(guided.status(verbose=verbose))
+            payload = self._refused(code or state, _NEXT_STEP[state])
+            payload["control"].update(setup_state=state, outcome="success" if state == "setup-busy" else
+                                      "rejected-before-publication")
+            return self._with_checklist(payload)
+
+        def initialize(self, *, project_name: str, use_selection: bool, cloud_id: str, write_mode: str,
+                       project_path: str, confirm_local_writes: bool, confirm_original_writes: bool) -> dict:
+            with self._lock:
+                if (connection / "machine.json").exists():
+                    return self._with_checklist(self._refused(
+                        "already-initialized",
+                        "Dieser Verbindungsordner ist bereits an ein Projekt gebunden. Es wurde nichts geändert. Fuer eine "
+                        "gezielte Korrektur von project_name, cloud_id oder write_mode bitte 'setup_rebind' nutzen "
+                        "(oder bei Kit-Update 'setup_update')."))
+                if use_selection:
+                    import setup as setup_mod
+                    try:
+                        if (cloud_id or project_name or project_path or write_mode != "readonly"
+                                or confirm_local_writes or confirm_original_writes):
+                            raise ValueError("selection-conflict")
+                        project_name, target, write_mode = setup_mod.project_selection(connection)
+                        if write_mode == "LocalReadOnly":
+                            project_path = target
+                        else:
+                            cloud_id = target
+                    except (BridgeError, OSError, ValueError) as exc:
+                        return self._with_checklist(self._refused(
+                            "invalid-project-selection",
+                            "use_selection=true lässt keine weiteren Angaben zu. Rufe setup_initialize nur mit use_selection=true auf."
+                            if str(exc) == "selection-conflict" else
+                            "Im Verbindungsordner liegt keine gültige Projektauswahl (Citavi-Projekt.xml). Wähle in Citavi «Neues Projekt "
+                            "einrichten», speichere die Projektauswahl und kopiere den Ordnerpfad. Trage genau diesen Ordner in den "
+                            "Einstellungen der Erweiterung im Feld «Verbindungsordner» ein."))
+                self._guided("needs_initialization", None)
+                payload = guided.initialize(cloud_id, project_name, write_mode, project_path, confirm_local_writes,
+                                            confirm_original_writes)
+                return self._switched(payload)
+
+        def _switched(self, payload: dict) -> dict:
+            """Enter operation right after a step that succeeded. A failed check is named instead of hidden."""
+            if payload["control"].get("outcome") != "success":
+                payload["control"].setdefault("write_ready", False)
+                return self._with_checklist(payload)
+            state, code = runtime.switch()
+            if state != "ready":
+                payload["control"].update(outcome="rejected-before-publication", write_ready=False, setup_mode=True,
+                                          setup_state=state, code=code or state, hint=_NEXT_STEP[state])
+                payload.setdefault("data", {})["next_steps"] = [_NEXT_STEP[state]]
+                guided.state["next_steps"] = None
+            else:
+                guided.state["next_steps"] = payload["data"].get("next_steps")
+            return self._with_checklist(payload)
+
+        def update(self) -> dict:
+            from citavi_bridge_mcp import pending
+
+            with self._lock:
+                reason = pending.running(connection)
+                if reason:
+                    return self._with_checklist(self.busy(reason))
+                state, machine, _, code = _folder_state(connection, Path(root))
+                if state == "ready":
+                    reason = pending.unclear(_safety_id(machine))
+                    if reason:
+                        return self._with_checklist(self.busy(reason))
+                    switched, code = runtime.switch()
+                    if switched != "ready":
+                        return self._with_checklist(self._refused(code or switched, _NEXT_STEP[switched]))
+                    payload = self._operating_status(verbose=False)
+                    payload["control"].update(
+                        code="setup-update-not-required",
+                        hint="Die Verbindung ist bereits auf dem Stand der Erweiterung. Es wurde nichts geändert.")
+                    return self._with_checklist(payload)
+                if state == "needs_initialization":
+                    return self._with_checklist(self._refused("not-initialized", _NEXT_STEP[state]))
+                if state != "update_required":
+                    return self._with_checklist(self._refused(
+                        code if state in ("blocked", "extension_outdated") else state, _NEXT_STEP[state]))
+                # An unclear order stays in the bridge's own record. The update does not touch it, and only the updated
+                # bridge can settle it, so it is named here and does not stop the update.
+                unclear = pending.unclear(_safety_id(machine))
+                self._guided(state, machine)
+                payload = guided.update()
+                if unclear and payload["control"].get("outcome") == "success":
+                    payload["control"]["open_order"] = (
+                        f"Achtung: {unclear}. Das Update hat daran nichts geändert. Prüfe das im Projekt, bevor du schreibst.")
+                return self._switched(payload)
+
+        def _operating_status(self, *, verbose: bool) -> dict:
+            from citavi_bridge_mcp.provenance import compact_code
+
+            manager = runtime.manager
             code_full = loaded_code()
             code_out = code_full if verbose else compact_code(code_full)
             try:
@@ -991,8 +1225,6 @@ def build_server(connection, identity=None, machine=None, *, root=ROOT, probe=No
                     "data": {},
                 }
             runtime_write_auth, runtime_write_mode = _current_write_state()
-            configured_mode = cur.get("write_mode", "readonly")
-            reload_needed = _compute_reload_required(cur)
             macro_path = str(connection / "Citavi-Verbinden.cs") if (connection / "Citavi-Verbinden.cs").is_file() else None
             ctrl = {
                 "outcome": "success",
@@ -1002,16 +1234,11 @@ def build_server(connection, identity=None, machine=None, *, root=ROOT, probe=No
                 "adapter_read_only": not runtime_write_auth,
                 "remoteVerified": False,
                 "configured_toolsets": list(_startup_ts),
-                "reload_required": reload_needed,
+                "reload_required": False,
                 "adapter_code": code_out,
             }
             if runtime_write_auth:
                 ctrl["write_mode"] = runtime_write_mode
-            if reload_needed:
-                ctrl["hint"] = (
-                    "Die gespeicherte Konfiguration weicht vom Schreibmodus des laufenden Servers ab. "
-                    "Bitte die Erweiterung einmal neu laden, damit die Werkzeugliste aktualisiert wird."
-                )
             return {
                 "control": ctrl,
                 "data": {
@@ -1021,7 +1248,7 @@ def build_server(connection, identity=None, machine=None, *, root=ROOT, probe=No
                     "project_name": cur.get("project_name"),
                     "cloud_id": cur.get("cloud_id"),
                     "project_type": cur["project_type"],
-                    "write_mode": configured_mode,
+                    "write_mode": cur.get("write_mode", "readonly"),
                     "active_server_write_mode": runtime_write_mode if runtime_write_auth else "readonly",
                     "supported_write_modes": ["readonly", "CloudTestWrites", "CloudOriginalWrites", "LocalReadOnly", "LocalWrites"],
                 },
@@ -1035,6 +1262,14 @@ def build_server(connection, identity=None, machine=None, *, root=ROOT, probe=No
             write_mode: str | None = None,
             confirm_original_writes: bool = False,
         ) -> dict:
+            state, code = runtime.switch()
+            if state != "ready":
+                if state not in ("needs_initialization", "update_required"):
+                    return self._refused(code or state, _NEXT_STEP[state])
+                with self._lock:
+                    self._guided(state, _folder_state(connection, Path(root))[1])
+                    return self._switched(guided.rebind(cloud_id, project_name, write_mode, confirm_original_writes))
+            manager = runtime.manager
             import setup as setup_mod
             from citavi_bridge_mcp.provenance import compact_code
 
@@ -1088,29 +1323,20 @@ def build_server(connection, identity=None, machine=None, *, root=ROOT, probe=No
                         ctrl["write_mode"] = runtime_write_mode
                     return {"control": ctrl, "data": {"error_detail": str(exc)}}
                 new_machine = res["machine"]
+                guided.state["citavi_will_ask"] = guided.state["citavi_will_ask"] or res.get("citavi_will_ask", False)
+                guided.state["read_test"] = False
                 manager.reload_machine(new_machine)
                 runtime_write_auth, runtime_write_mode = _current_write_state()
                 configured_mode = new_machine.get("write_mode", "readonly")
-                reload_needed = _compute_reload_required(new_machine)
                 macro_path = str(connection / "Citavi-Verbinden.cs")
                 next_steps = [
                     "1. Oeffne das neu gebundene Projekt in Citavi 7.",
                     *launch_steps(connection, new_machine.get("write_mode", "readonly")),
+                    *([ENVIRONMENT_CHANGED_STEP] if guided.state["citavi_will_ask"] else []),
                     "4. Rufe danach 'bridge_status' auf – ohne neuen Ordner und ohne Neuladen der Erweiterung.",
                 ]
-                if reload_needed:
-                    next_steps.append(
-                        "5. Wegen Wechsel zwischen Lesemodus und Schreibmodus die Erweiterung einmal neu laden, "
-                        "damit sich die Werkzeugliste aktualisiert."
-                    )
-                fixed_hint = (
-                    "Projektbindung aktualisiert. " + START_HINT
-                    + (
-                        " Hinweis: Wegen Wechsel zwischen Lesemodus und Schreibmodus die Erweiterung einmal neu laden."
-                        if reload_needed
-                        else ""
-                    )
-                )
+                fixed_hint = "Projektbindung aktualisiert. " + START_HINT
+                guided.state["next_steps"] = next_steps
                 ctrl = {
                     "outcome": "success",
                     "setup_mode": False,
@@ -1118,7 +1344,7 @@ def build_server(connection, identity=None, machine=None, *, root=ROOT, probe=No
                     "session": None,
                     "adapter_read_only": not runtime_write_auth,
                     "remoteVerified": False,
-                    "reload_required": reload_needed,
+                    "reload_required": False,
                     "hint": fixed_hint,
                     "adapter_code": code_compact,
                 }
@@ -1142,27 +1368,50 @@ def build_server(connection, identity=None, machine=None, *, root=ROOT, probe=No
                     },
                 }
 
+    start_machine = machine if initial_state is None else {}
     server = create_server(
-        manager.acquire,
-        session_getter=manager.current_session_id,
+        runtime.acquire,
+        session_getter=runtime.session_id,
         toolsets=toolsets,
         pdf_bridge_root=connection / "bridge-data",
         index_path=index_dir / "citavi-index.sqlite3",
         index_allowed_roots=(connection,),
-        index_project_matcher=manager.match_snapshot_project,
+        index_project_matcher=runtime.match_snapshot_project,
         index_publish_lock_path=exact_canonical_child(connection, "setup.lock"),
-        index_publish_recheck=manager.match_snapshot_project_under_setup_lock,
-        write_mode=effective_write_mode,
-        write_provider=write_provider,
+        index_publish_recheck=runtime.match_snapshot_project_under_setup_lock,
+        write_mode=start_machine.get("write_mode", "readonly"),
+        write_provider=runtime.acquire_write,
         write_state_getter=_current_write_state,
-        setup_controller=_OperationalSetupController(),
+        setup_controller=_SetupController(),
         job_audit=record,
+        list_write_tools=True,
+        setup_note=None if initial_state is None else SETUP_INSTRUCTIONS,
     )
+
+    async def gate(ctx, call_next):
+        """An operating tool of a folder that is not in operation answers setup-required and does nothing else."""
+        if ctx.method == "tools/call" and isinstance(ctx.params, dict) and ctx.params.get("name") not in SETUP_TOOLS:
+            refused = await asyncio.to_thread(runtime.refusal)
+            if refused is not None:
+                from citavi_bridge_mcp.provenance import compact_code
+
+                state, code = refused
+                hint = _NEXT_STEP.get(state, _NEXT_STEP["blocked"])
+                warning = resolve_toolsets(toolsets)[1]
+                return result({"control": {
+                    **({"toolsets_warning": warning} if warning else {}),
+                    "outcome": "rejected-before-publication", "code": "setup-required", "setup_mode": True,
+                    "setup_state": state, **({"reason_code": code} if code else {}), "adapter_read_only": True,
+                    "remoteVerified": False, "write_ready": False, "hint": hint, "next_step": hint,
+                    "adapter_code": compact_code(loaded_code())}, "data": {}})
+        return await call_next(ctx)
+
     client_recorded = False
 
     async def audit(ctx, call_next):
         nonlocal client_recorded
-        cur = manager.bound_config.session if manager.bound_config is not None else None
+        bound = runtime.manager.bound_config if runtime.manager is not None else None
+        cur = bound.session if bound is not None else None
         if ctx.method == "initialize":
             raw = ctx.params if isinstance(ctx.params, dict) else {}
             client = raw.get("clientInfo", {})
@@ -1200,6 +1449,7 @@ def build_server(connection, identity=None, machine=None, *, root=ROOT, probe=No
         return reply
 
     server.middleware.insert(1, audit)  # Inside short_answers: the log keeps session and request number.
+    server.middleware.insert(2, gate)
     return server
 
 
@@ -1255,7 +1505,15 @@ def main():
     args = parser.parse_args()
     allow_setup = bool(args.allow_setup or os.environ.get("CITAVI_MCP_ALLOW_SETUP") == "1")
     try:
-        mode, connection, identity, machine, machine_sha = resolve_startup_with_sha(args.connection_dir, allow_setup=allow_setup)
+        try:
+            mode, connection, identity, machine, machine_sha = resolve_startup_with_sha(
+                args.connection_dir, allow_setup=allow_setup)
+        except BridgeError as exc:
+            # Another chat window is setting up or updating. Start anyway and check again on each call.
+            if not (allow_setup and isinstance(exc.__cause__, BridgeError) and exc.__cause__.code == "client-lock-unavailable"):
+                raise
+            mode, connection, identity = "setup-busy", absolute(str(args.connection_dir)), kit_identity(ROOT)
+            machine = machine_sha = None
     except (BridgeError, OSError, ValueError, KeyError, TypeError) as exc:
         code = exc.code if isinstance(exc, BridgeError) else "connection-startup-failed"
         hint = exc.details.get("hint") if isinstance(exc, BridgeError) else None
@@ -1268,19 +1526,9 @@ def main():
     _stamp_desktop_python_kit_id(connection, identity)
     try:
         from citavi_bridge_mcp.server import run_stdio_handshake
-        if mode == "ready":
-            run_stdio_handshake(build_server(connection, identity, machine, machine_sha=machine_sha))
-        else:
-            from citavi_bridge_mcp.guided_setup import build_setup_server
-            run_stdio_handshake(
-                build_setup_server(
-                    connection,
-                    identity,
-                    root=ROOT,
-                    initial_state=mode,
-                    existing_machine=machine,
-                )
-            )
+        run_stdio_handshake(build_server(
+            connection, identity, machine, machine_sha=machine_sha,
+            initial_state=None if mode == "ready" else mode))
         return 0
     except (BridgeError, OSError, ValueError, KeyError, TypeError) as exc:
         code = exc.code if isinstance(exc, BridgeError) else "connection-runtime-failed"

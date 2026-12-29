@@ -549,6 +549,16 @@ _TOOL_ARG_SPECS: dict[str, dict[str, tuple[str, bool]]] = {
     },
     # operational setup inspection / controlled rebind (when setup_controller is supplied)
     "setup_status": {"verbose": ("bool", False)},
+    "setup_initialize": {
+        "project_name": ("str", False),
+        "use_selection": ("bool", False),
+        "cloud_id": ("str", False),
+        "write_mode": ("str", False),
+        "project_path": ("str", False),
+        "confirm_local_writes": ("bool", False),
+        "confirm_original_writes": ("bool", False),
+    },
+    "setup_update": {},
     "setup_rebind": {
         "cloud_id": ("str", True),
         "project_name": ("str", True),
@@ -753,6 +763,8 @@ def create_server(
     write_state_getter=None,
     setup_controller=None,
     job_audit=None,
+    list_write_tools: bool = False,
+    setup_note: str | None = None,
 ) -> MCPServer:
     code = loaded_code()
     code_compact = compact_code(code)
@@ -764,11 +776,14 @@ def create_server(
     if write_mode not in ("readonly", "LocalReadOnly") and write_mode not in ALLOWED_WRITE_MODES:
         raise BridgeError("write-mode-not-authorized")
     write_authorized = ("write" in active_toolsets) and (write_mode in ALLOWED_WRITE_MODES)
+    # A host that can change the mode while it runs lists the writing tools by the setting alone. Each call asks
+    # write_state_getter, so without an authorized mode every one of them refuses.
+    write_listed = ("write" in active_toolsets) and (list_write_tools or write_authorized)
 
     def _current_write_state() -> tuple[bool, str]:
         if callable(write_state_getter):
             auth, mode = write_state_getter()
-            return (bool(auth and write_authorized), mode if (auth and write_authorized) else "readonly")
+            return (bool(auth and write_listed), mode if (auth and write_listed) else "readonly")
         return write_authorized, (write_mode if write_authorized else "readonly")
 
     adapter_ro = not write_authorized
@@ -851,9 +866,14 @@ def create_server(
                 }
         return reply
 
-    server_name = f"Citavi Bridge ({write_mode})" if write_authorized else "Citavi Bridge (Read-Only)"
+    if list_write_tools and write_listed:
+        server_name = "Citavi Bridge"
+    else:
+        server_name = f"Citavi Bridge ({write_mode})" if write_authorized else "Citavi Bridge (Read-Only)"
+    mode_note = ("Schreiben geht nur, wenn die Verbindung Änderungen erlaubt, sonst antworten die Schreibwerkzeuge "
+                 "write-mode-not-authorized. " if list_write_tools else "")
     write_clause = (
-        "Schreiben: make_change erledigt eine Änderung in einem Schritt. Nur wenn die Person den Plan zuerst sehen will: prepare_change plant, "
+        mode_note + "Schreiben: make_change erledigt eine Änderung in einem Schritt. Nur wenn die Person den Plan zuerst sehen will: prepare_change plant, "
         "ohne etwas zu ändern, apply_write_plan führt den Plan aus, save_project speichert danach. "
         "1) Verlangt bridge_status einen Neuabgleich, bei freigegebenem Schreiben und freigegebenen PDF-Inhalten "
         "rebaseline_write_state ohne archive_evidence_path aufrufen. Das erstellt auch die Sicherung. "
@@ -864,7 +884,7 @@ def create_server(
         "3) Das Brückenfenster fragt vor jeder Änderung nach, wenn bridge_status confirmation=each-plan meldet, sonst nur vor dem "
         "Löschen eines Anhangs, dem Aufheben einer Speichersperre und einmal bei ungeprüfter Citavi-Version. Kündige den Klick an, der Aufruf wartet bis zu zwei Minuten. "
         "Bei user-declined wurde nichts geändert: nicht wiederholen, sondern nachfragen. "
-        if write_authorized
+        if write_listed
         else "Dieser Server kann nichts in Citavi oder Word ändern. Das macht die Person in Citavi, nachdem sie das Brückenfenster "
              "geschlossen hat. "
     )
@@ -873,7 +893,7 @@ def create_server(
         instructions=(
             f"Citavi Bridge MCP v{__version__} (Makro {BRIDGE_TAG}, Index-Schema {INDEX_SCHEMA_VERSION}): "
             "Zugriff auf genau ein konfiguriertes Citavi-Projekt. "
-            + PLAIN_LANGUAGE +
+            + PLAIN_LANGUAGE + (setup_note or "") +
             "Zuerst bridge_status aufrufen. Bei veraltetem Index oder Schema-Wechsel sync_index ausführen. "
             "get_field nur mit IDs aus list_references verwenden. "
             "Bei outcome=failed-or-unknown nie automatisch wiederholen, sondern die Person informieren. "
@@ -1182,6 +1202,10 @@ def create_server(
                             "archive_evidence_path prüft und übernimmt sie.")
             if toolsets_warning:
                 ctrl["toolsets_warning"] = toolsets_warning
+            if setup_controller is not None:
+                # The server reads its settings once and needs no reload after set-up.
+                ctrl.update(setup_mode=False, reload_recommended=False)
+                setup_controller.note_read_test(ctrl.get("outcome") == "success")
         payload["control"]["adapter_code"] = code if include_module_hashes else code_compact
         return result(payload)
 
@@ -1687,8 +1711,8 @@ def create_server(
             """Ähnlichkeitssuche über Titel und Wissenselemente im lokalen Index, ganz offline. Bei doc_type=reference ist id die Titel-ID. Ohne snippet traf der Titel selbst."""
             return await call_offline(lambda: _get_index().semantic_search(query, scope=scope, limit=limit))
 
-    # --- Toolset: write (double-gated: requires BOTH "write" toolset AND authorized write_mode) ---
-    if write_authorized:
+    # --- Toolset: write (double-gated: requires BOTH "write" toolset AND authorized write_mode, checked per call) ---
+    if write_listed:
 
         async def _arguments_schema(tool: str, via: str = "make_change") -> dict:
             listed = next(item for item in await server.list_tools() if item.name == tool)
@@ -2148,7 +2172,9 @@ def create_server(
             if not isinstance(plan_id, str):
                 return _refused(BridgeError("chapter-plan-not-found"))
             async with exclusive():
-                mode = _current_write_state()[1]
+                authorized, mode = _current_write_state()
+                if not authorized:  # before the index refresh, which already talks to Citavi
+                    return _refused(BridgeError("write-mode-not-authorized"))
                 done: list[str] = []
                 await _refresh_index_nonfatal_unlocked()
 
@@ -2879,14 +2905,42 @@ def create_server(
             )
 
     if setup_controller is not None:
-        @register("setup_status", tool_annotations=annotations)
-        async def setup_status(verbose: StrictBool = False) -> CallToolResult:
-            """Zeigt die aktuelle Projektbindung (project_name, cloud_id, write_mode, Verbindungsordner und aktive Toolsets) - auch im Betriebsmodus."""
-            payload = await asyncio.to_thread(lambda: setup_controller.status(verbose=verbose))
-            payload["control"].setdefault("adapter_read_only", adapter_ro)
+        def _setup_answer(payload: dict) -> CallToolResult:
+            payload["control"].setdefault("adapter_read_only", not _current_write_state()[0])
             if toolsets_warning:
                 payload["control"]["toolsets_warning"] = toolsets_warning
             return result(payload)
+
+        @register("setup_status", tool_annotations=annotations)
+        async def setup_status(verbose: StrictBool = False) -> CallToolResult:
+            """Zeigt den Stand der Einrichtung, die Projektbindung (project_name, cloud_id, write_mode, Verbindungsordner und aktive Toolsets) und den nächsten Schritt. Mit verbose=true mit allen Modul-Hashes."""
+            return _setup_answer(await asyncio.to_thread(lambda: setup_controller.status(verbose=verbose)))
+
+        @register("setup_initialize", tool_annotations=local_artifacts)
+        async def setup_initialize(
+            project_name: StrictStr = "",
+            use_selection: StrictBool = False,
+            cloud_id: StrictStr = "",
+            write_mode: StrictStr = "readonly",
+            project_path: StrictStr = "",
+            confirm_local_writes: StrictBool = False,
+            confirm_original_writes: StrictBool = False,
+        ) -> CallToolResult:
+            """Neue Verbindung. use_selection=true übernimmt die Projektauswahl aus Citavi nur lesend. Alternativ project_name und Cloud mit cloud_id oder URL und readonly, CloudTestWrites oder explizit mit confirm_original_writes=true bestätigtem CloudOriginalWrites. Lokal mit project_path (.ctv6) und LocalReadOnly oder explizit bestätigtem LocalWrites (experimentell, nur mit einer Kopie des Projekts). Ändert keine bestehende Bindung."""
+            async with exclusive():
+                return _setup_answer(await asyncio.to_thread(
+                    setup_controller.initialize, project_name=project_name, use_selection=use_selection,
+                    cloud_id=cloud_id, write_mode=write_mode, project_path=project_path,
+                    confirm_local_writes=confirm_local_writes, confirm_original_writes=confirm_original_writes))
+
+        @register("setup_update", tool_annotations=local_artifacts)
+        async def setup_update() -> CallToolResult:
+            """Aktualisiert Makro (Citavi-Verbinden.cs) und Python-Umgebung im bestehenden Verbindungsordner nach einem Erweiterungs-Update, ohne die Projektbindung zu ändern. Auf aktuellem Stand ändert es nichts."""
+            # A write, a save or a rebaseline of this process holds the lock. Refuse instead of queueing behind it.
+            if server_op_lock.locked():
+                return _setup_answer(setup_controller.busy("in diesem Chat läuft noch ein Auftrag"))
+            async with exclusive():
+                return _setup_answer(await asyncio.to_thread(setup_controller.update))
 
         @register("setup_rebind", tool_annotations=local_artifacts)
         async def setup_rebind(
@@ -2895,17 +2949,16 @@ def create_server(
             write_mode: StrictStr | None = None,
             confirm_original_writes: StrictBool = False,
         ) -> CallToolResult:
-            """Korrigiert project_name, cloud_id (auch als Citavi-Web-URL) und optional write_mode im bestehenden Verbindungsordner ohne neuen Ordner und ohne Erweiterungs-Neuladen. Sichert zuvor die alte machine.json in Logs/. Wechsel zu CloudOriginalWrites erfordert confirm_original_writes=true."""
-            payload = await asyncio.to_thread(
-                lambda: setup_controller.rebind(
-                    cloud_id=cloud_id,
-                    project_name=project_name,
-                    write_mode=write_mode,
-                    confirm_original_writes=confirm_original_writes,
-                )
-            )
-            payload["control"].setdefault("adapter_read_only", adapter_ro)
-            return result(payload)
+            """Korrigiert project_name, cloud_id (auch als Citavi-Web-URL) und optional write_mode im bestehenden Verbindungsordner ohne neuen Ordner. Sichert zuvor die alte machine.json in Logs/. Wechsel zu CloudOriginalWrites erfordert confirm_original_writes=true."""
+            async with exclusive():
+                return _setup_answer(await asyncio.to_thread(
+                    lambda: setup_controller.rebind(
+                        cloud_id=cloud_id,
+                        project_name=project_name,
+                        write_mode=write_mode,
+                        confirm_original_writes=confirm_original_writes,
+                    )
+                ))
 
     return server
 

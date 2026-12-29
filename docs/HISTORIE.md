@@ -2,6 +2,16 @@
 
 Zur Installation der aktuellen Version siehe die [Startseite](../README.md).
 
+## Neu in 1.4.1
+
+Mit automatischen Tests geprüft und in Citavi 7.5.0.3 an einem echten Cloud-Projekt lesend erprobt: Verbindung nach dem Update ohne Neustart der Erweiterung aktualisieren, verbinden, Suchindex aufbauen, Stand vergleichen. Schreiben und Zurücknehmen sind mit 1.4.1 nicht in einem laufenden Citavi erprobt.
+
+- Nach `setup_initialize` und `setup_update` sind alle Werkzeuge im selben Chat benutzbar. Die Erweiterung musst du nicht mehr aus- und einschalten.
+- Die Werkzeugliste ist in jedem Zustand dieselbe. Bis die Verbindung eingerichtet ist, antworten die Betriebswerkzeuge `setup-required` und nennen den nächsten Schritt.
+- Schreibwerkzeuge stehen in der Liste, sobald die Werkzeuggruppe `write` eingetragen ist. Ob sie schreiben dürfen, entscheidet bei jedem Aufruf der Modus der Verbindung.
+- `setup_update` lehnt ab, solange ein Schreibauftrag, ein Speichervorgang oder eine Sicherung läuft oder ungeklärt ist. Nur beim Update eines älteren Ordners hält ein bloss ungeklärter Auftrag nicht auf; er wird genannt, weil ihn erst die neue Brücke klären kann.
+- Eine ältere, noch laufende Erweiterung stuft einen neueren Verbindungsordner nicht zurück.
+
 ## Neu in 1.4.0
 
 Diese Version ist mit automatischen Tests und den Citavi-Programmbibliotheken geprüft, aber noch nicht in einem laufenden Citavi. Probiere Änderungen zuerst mit einem Testprojekt aus.

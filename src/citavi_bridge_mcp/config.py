@@ -8,9 +8,9 @@ import re
 from .safety import BridgeError, absolute, read_bytes, strict_json
 
 TOKEN = re.compile(r"[a-f0-9]{32}\Z")
-BRIDGE_TAG = "bruecke-10.1-v1.4.0"
+BRIDGE_TAG = "bruecke-10.1-v1.4.1"
 BRIDGE_RELEASE = BRIDGE_TAG.rsplit("-v", 1)[1]
-BRIDGE_COMMIT = "5163b7bae451cde8784fba2539d95beb2759fa50"
+BRIDGE_COMMIT = "8c2bb6e2c5db7970f802b82b6f575e0ce07cd614"
 BRIDGE_IMPLEMENTATION_VERSION = "10.1-rc15"
 SUPPORTED_BRIDGE_VERSIONS = ("9.2", "9.3", BRIDGE_IMPLEMENTATION_VERSION)
 

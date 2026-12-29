@@ -12,11 +12,11 @@ import tempfile
 import zipfile
 
 HERE = Path(__file__).resolve().parent
-VERSION = "1.4.0"
-KIT_VERSION = "1.4.0"
+VERSION = "1.4.1"
+KIT_VERSION = "1.4.1"
 MODES = ("readonly", "CloudTestWrites", "CloudOriginalWrites", "LocalReadOnly", "LocalWrites")
 BUNDLE = f"citavi-bridge-mcp-{KIT_VERSION}.mcpb"
-PIN = "3ed8cc0dc294291f8880d0bb25d5a9c4881b795043198764c91d90aaa8c92b5c"
+PIN = "b001d04f22503319ccff7841bb1f3e559538b389dce5bd4a18875215e2e5f4b2"
 
 
 def sha(data):

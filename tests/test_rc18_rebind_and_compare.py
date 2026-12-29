@@ -438,7 +438,7 @@ class OperationalRebindAcceptanceTests(unittest.IsolatedAsyncioTestCase):
             })
             self.assertFalse(r_ro.is_error, r_ro.content)
             self.assertIs(r_ro.structured_content["control"]["adapter_read_only"], True)
-            self.assertIs(r_ro.structured_content["control"]["reload_required"], True)
+            self.assertIs(r_ro.structured_content["control"]["reload_required"], False)
             cw_blocked = await client.call_tool("compare_write_state", {})
             self.assertTrue(cw_blocked.is_error)
             self.assertEqual(cw_blocked.structured_content["control"]["code"], "write-mode-not-authorized")
@@ -778,7 +778,9 @@ class OperationalRebindAcceptanceTests(unittest.IsolatedAsyncioTestCase):
         srv_stale = host.build_server(conn, self.kit_id, m_write, root=REPO, probe=_alive, toolsets="core,write")
         async with Client(srv_stale) as c_stale:
             names_stale = {t.name for t in (await c_stale.list_tools()).tools}
-            self.assertNotIn("apply_write_plan", names_stale)
+            self.assertIn("apply_write_plan", names_stale)  # listed by the setting; the mode on disk refuses the call
+            denied = await c_stale.call_tool("create_archive", {})
+            self.assertEqual(denied.structured_content["control"]["code"], "write-mode-not-authorized")
             self.assertIs((await c_stale.call_tool("setup_status", {})).structured_content["control"]["adapter_read_only"], True)
 
         # 2. P1-5 & P2-4: First-use Index absent -> needs_sync() is True (NOT path-outside-allowed-roots)
@@ -1083,7 +1085,7 @@ class OperationalRebindAcceptanceTests(unittest.IsolatedAsyncioTestCase):
             env = format_error_envelope(BridgeError("write-plan-failed", post_diff_compensation=comp_val))
             self.assertEqual(env["control"].get("post_diff_compensation"), comp_val)
 
-        # 14. P2-9: Guided setup_rebind and setup_status agree on reload_required=True even on same-mode rebind
+        # 14. P2-9: setup_rebind and setup_status agree on reload_required
         srv_g = build_setup_server(
             conn, self.kit_id, root=REPO, initial_state="update_required",
             existing_machine=m_w_cur, sync_envs=False, probe=_alive,
@@ -1095,8 +1097,8 @@ class OperationalRebindAcceptanceTests(unittest.IsolatedAsyncioTestCase):
                 "write_mode": "CloudTestWrites",
             })).structured_content
             st_g = (await cg.call_tool("setup_status", {})).structured_content
-            self.assertIs(rb_g["control"]["reload_required"], True)
-            self.assertIs(st_g["control"]["reload_required"], True)
+            self.assertIs(rb_g["control"]["reload_required"], False)
+            self.assertIs(st_g["control"]["reload_required"], False)
 
         # 15. P1-6: Replacing audit.ndjson (both regular file AND directory) raises BridgeError('audit-log-replaced')
         srv_aud = host.build_server(conn, root=REPO, probe=_alive, toolsets="core")
@@ -1124,7 +1126,7 @@ class OperationalRebindAcceptanceTests(unittest.IsolatedAsyncioTestCase):
         # 16. P2-11: Desktop manifest documents all 7 default tools (including setup_status and setup_rebind)
         manifest = json.loads((REPO / "desktop/manifest.template.json").read_text(encoding="utf-8"))
         tool_names = [t["name"] for t in manifest["tools"]]
-        self.assertEqual(len(tool_names), 7)
+        self.assertEqual(len(tool_names), 9)
         self.assertIn("setup_status", tool_names)
         self.assertIn("setup_rebind", tool_names)
 

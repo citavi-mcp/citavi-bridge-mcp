@@ -70,19 +70,20 @@ class Rc7ReviewRegressionTests(unittest.IsolatedAsyncioTestCase):
             conn = self.root / f"conn-{mode}"
             machine = setup.initialize(conn, cloud_id, proj_name, sys.executable, root=REPO, write_mode=mode,
                                        confirm_original_writes=mode == "CloudOriginalWrites")
+            # Since 1.4.1 the list follows the setting alone. The mode decides at each call.
             for ts_raw, expect_write, expect_count in (
-                ("", False, 7),
-                ("core", False, 7),
-                ("all-readonly", False, 40),
-                ("all", False, 40),
-                ("write", mode != "readonly", 18 if mode != "readonly" else 7),
-                ("all-readonly,write", mode != "readonly", 51 if mode != "readonly" else 40),
+                ("", False, 9),
+                ("core", False, 9),
+                ("all-readonly", False, 42),
+                ("all", False, 42),
+                ("write", True, 20),
+                ("all-readonly,write", True, 53),
             ):
                 srv = host.build_server(conn, kit_id, machine, root=REPO, probe=_alive, toolsets=ts_raw)
                 async with Client(srv) as client:
                     names = {t.name for t in (await client.list_tools()).tools}
                     self.assertEqual(len(names), expect_count, f"mode={mode} ts={ts_raw!r}")
-                    self.assertTrue({"setup_status", "setup_rebind"}.issubset(names), f"mode={mode} ts={ts_raw!r}")
+                    self.assertTrue({"setup_status", "setup_initialize", "setup_update", "setup_rebind"}.issubset(names), f"mode={mode} ts={ts_raw!r}")
                     self.assertEqual("apply_write_plan" in names, expect_write, f"mode={mode} ts={ts_raw!r}")
                     self.assertEqual("prepare_change" in names, expect_write, f"mode={mode} ts={ts_raw!r}")
                     self.assertEqual("compare_write_state" in names, expect_write, f"mode={mode} ts={ts_raw!r}")
@@ -90,6 +91,9 @@ class Rc7ReviewRegressionTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual("prepare_remove_attachment" in names, expect_write, f"mode={mode} ts={ts_raw!r}")
                     # Planning tools are operations of prepare_change. Only a writing session answers to their names.
                     self.assertFalse(names & set(FOLDED_TOOLS.values()), f"mode={mode} ts={ts_raw!r}")
+                    if expect_write and mode == "readonly":
+                        refused = await client.call_tool("create_archive", {})
+                        self.assertEqual(refused.structured_content["control"]["code"], "write-mode-not-authorized")
                     if expect_write:
                         planned = await client.call_tool("prepare_create_person", {})
                         self.assertEqual(planned.structured_content["control"]["code"], "missing-tool-arguments")

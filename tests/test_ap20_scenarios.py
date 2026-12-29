@@ -107,7 +107,7 @@ class Ap20ScenarioAndLoadTests(unittest.IsolatedAsyncioTestCase):
             tools = await client.list_tools()
             self.assertEqual(
                 {t.name for t in tools.tools},
-                {"bridge_status", "list_references", "get_field", "export_snapshot", "plan_word_chapters", "setup_status", "setup_rebind"},
+                {"bridge_status", "list_references", "get_field", "export_snapshot", "plan_word_chapters", "setup_status", "setup_initialize", "setup_update", "setup_rebind"},
             )
             ra = await client.call_tool("bridge_status", {})
             self.assertTrue(ra.is_error)

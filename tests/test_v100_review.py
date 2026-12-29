@@ -601,8 +601,9 @@ class R2LocalWritesIsExperimental(unittest.TestCase):
                     self.assertIn("kopie", line.casefold())
 
     def test_the_setup_tool_marks_the_mode(self):
-        source = (ROOT / "src" / "citavi_bridge_mcp" / "guided_setup.py").read_text(encoding="utf-8")
-        for start in ('"""Neue Verbindung.', '"3. Schreiben lokal'):
+        package = ROOT / "src" / "citavi_bridge_mcp"
+        for name, start in (("server.py", '"""Neue Verbindung.'), ("guided_setup.py", '"3. Schreiben lokal')):
+            source = (package / name).read_text(encoding="utf-8")
             with self.subTest(text=start):
                 line = next(line for line in source.splitlines() if start in line)
                 self.assertRegex(line, r"LocalWrites \(experimentell, nur mit einer Kopie des Projekts\)")

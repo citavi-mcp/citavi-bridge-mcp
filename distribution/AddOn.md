@@ -1,4 +1,4 @@
-# Citavi Bridge 1.4.0 als Add-on
+# Citavi Bridge 1.4.1 als Add-on
 
 > **Inoffizielle Erweiterung** · Citavi Bridge wird unabhängig von Lumivero entwickelt. Es besteht keine Partnerschaft mit dem Hersteller von Citavi. Eine offizielle Unterstützung oder Empfehlung durch Lumivero liegt nicht vor.
 
@@ -12,7 +12,7 @@ Für eine dauerhaft verfügbare Funktion im Menü **Extras**. Das Add-on öffnet
    - **2a im Installationsfenster:** Klicke auf **Neues Projekt einrichten**. Wähle, ob dein Projekt in der Citavi Cloud oder als lokale Datei auf deinem Rechner liegt. Klicke auf **Jetzt installieren**.
    - **2b in Citavi:** Öffne dein Projekt und wähle **Extras → Citavi Bridge verbinden…**. Klicke auf **Neues Projekt einrichten**, danach auf **Projektauswahl speichern** und **Ordnerpfad kopieren**.
 3. Öffne die `.mcpb` aus demselben Paket in Claude Desktop und gib diesen Verbindungsordner an. Schreibe Claude in einem neuen Chat: «Prüfe die Verbindung zu Citavi. Richte sie mit meiner gespeicherten Projektauswahl ein, falls sie neu ist.» Beim ersten Mal lädt uv Python und weitere Bausteine aus dem Internet. Das kann einige Minuten dauern, ohne dass du einen Fortschritt siehst. Lass Claude Desktop so lange offen. Wähle erneut den Menüpunkt in Citavi und klicke jetzt auf **Bestehende Verbindung öffnen**. Wähle dein Projekt in der Liste. Fehlt es dort, klicke auf **Andere Verbindung wählen…** und öffne die `machine.json` in deinem Verbindungsordner.
-4. Bitte Claude um `bridge_status`. Kontrolliere im Brückenfenster die vier Prüfpunkte. Lade die Erweiterung einmal neu, damit der Einrichtungsmodus durch die vollständige Werkzeugliste ersetzt wird. Später reicht pro Sitzung der Menüpunkt in Citavi.
+4. Bitte Claude um `bridge_status`. Kontrolliere im Brückenfenster die vier Prüfpunkte. Alle Werkzeuge sind in diesem Chat sofort benutzbar; die Erweiterung musst du nicht aus- und einschalten. Später reicht pro Sitzung der Menüpunkt in Citavi.
 
 [Schritt für Schritt](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/main/docs/KI-EINRICHTUNG.md) · [Makro als Ausweichweg](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/main/distribution/Makro.md) · [Agenteninstallation als Ausweichweg](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/main/AGENTS.md)
 
@@ -56,7 +56,7 @@ Schließe Citavi. Entferne nur die zuvor kopierte `CitaviBridge.dll` aus `AddOns
 
 Die Freigabe für **PDF-Inhalte** ist bei jedem Start aus. Nur bei Bedarf einschalten. Sie erlaubt auch Datei-Exporte und Sicherungen mit Anhängen. Bereits in Citavi gespeicherte Wissenselemente und frühere Kopien bleiben lesbar. Die Schreibfreigabe ist davon getrennt. Sie erlaubt der KI, geprüfte Pläne auszuführen. Mit dem Häkchen **Jede Änderung einzeln bestätigen** zeigt das Fenster vorher alle alten und neuen Werte und wartet auf deinen Klick auf **Anwenden**. Das Häkchen ist am Anfang aus, und das Fenster merkt sich deine Wahl. Vor dem Löschen eines Anhangs, dem Aufheben einer Speichersperre und dem Schreiben mit einer ungeprüften Citavi-Version fragt es immer. Beim Start werden entbehrliche Exporte abgeschlossener Sitzungen nach 48 Stunden aufgeräumt.
 
-[Werkzeuge und Argumente](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.4.0/docs/WERKZEUGE.md) · [MIT und Hinweise zu ClaudeCitavi von Dennis Hertell](../NOTICE.md)
+[Werkzeuge und Argumente](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.4.1/docs/WERKZEUGE.md) · [MIT und Hinweise zu ClaudeCitavi von Dennis Hertell](../NOTICE.md)
 
 ## Hilfe zur Brücke
 

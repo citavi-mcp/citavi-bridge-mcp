@@ -103,6 +103,16 @@ def check_pyvenv_cfg(venv_dir: Path) -> str:
     return cfg
 
 
+def newer_release(machine: dict) -> bool:
+    """True when the folder was last written by a later release than this one."""
+    def number(value):
+        match = re.fullmatch(r"(\d{1,3})\.(\d{1,3})\.(\d{1,3})", str(value))
+        return tuple(map(int, match.groups())) if match else None
+
+    folder, own = number(machine.get("kit_version")), number(__version__)
+    return folder is not None and own is not None and folder > own
+
+
 def _upper_like_dotnet(text: str) -> str:
     """String.ToUpperInvariant. str.upper differs for some letters in folder names, such as ß, µ and the dotless ı."""
     size = len(text.encode("utf-16-le")) // 2
@@ -1011,13 +1021,10 @@ def rebind(
                 if cloud_id_changed:
                     _clear_stale_index(connection)
 
-    reload_required = (prev_mode in READ_MODES) != (target_mode == "readonly")
     instruction = (
         "Projektbindung aktualisiert. Naechster Schritt: In Citavi 7 das aktualisierte Makro "
         "'Citavi-Verbinden.cs' aus dem Verbindungsordner neu laden und starten."
     )
-    if reload_required:
-        instruction += " Hinweis: Wegen Wechsel zwischen Lesemodus und Schreibmodus die Erweiterung einmal neu laden."
     out = {
         "machine": machine,
         "previous_binding": {
@@ -1027,7 +1034,7 @@ def rebind(
         },
         "backup_machine_path": backups.get("machine"),
         "normalized_cloud_id": parsed_cloud_id,
-        "reload_required": reload_required,
+        "reload_required": False,  # the server reads machine.json on every call
         "instruction": instruction,
     }
     if citavi_will_ask(connection):
@@ -1047,6 +1054,7 @@ def update(
     probe=None,
     sync_envs=True,
     offline=False,
+    only_if_stale: bool = False,
     env_names=ENV_NAMES,
 ):
     """Update an existing connection directory to the current kit_id without changing project binding."""
@@ -1082,6 +1090,13 @@ def update(
             )
 
     with ClientLock(exact_canonical_child(connection, TX_LOCK)):
+        # Two chat windows can both have seen the old folder. The second one must not do the work again.
+        if only_if_stale and not exact_canonical_child(connection, TX_FILE).exists():
+            current = strict_json(read_bytes(exact_canonical_child(connection, "machine.json"), 64 * 1024))
+            if current.get("kit_id") == identity:
+                return {"machine": current, "unchanged": True}
+            if newer_release(current):
+                raise ValueError("Connection belongs to a newer release")
         with _hold_bridge_lifetime_lock(connection, probe=probe):
             prior = _recover_transaction_locked(connection)
             if prior.get("cleanup_pending"):

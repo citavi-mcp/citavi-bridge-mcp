@@ -21,22 +21,22 @@
   },
   {
     "path": "pyproject.toml",
-    "sha256": "5236aa3fa9ac951d18dc98cf0b9d9b33f39997bf528a751be31b38d384ab61e1",
+    "sha256": "c2118fdb97a4e513a8b24256d83f06cf845542f709270ee3d6a9bc65eb6b707c",
     "bytes": 621
   },
   {
     "path": "README.md",
-    "sha256": "82ca4a2f9c4fb1d1ffdf80bcc710da4622f50b4f8a25e18670f123b4ae84dba5",
-    "bytes": 11390
+    "sha256": "c937c314838f5117cfd519ac468b84081db4cc015c7aa50ec7b887a0aa10c685",
+    "bytes": 11383
   },
   {
     "path": "uv.lock",
-    "sha256": "acfbc750975611870d649556ad190ca44e728f5ab550a3172e0a34ff3fb46eda",
+    "sha256": "5119f59dee78c6f90190826a0af4b23f26c44f8f856c230625624cdbbb44e381",
     "bytes": 54312
   },
   {
     "path": "docs/BRIDGE-HERKUNFT.json",
-    "sha256": "4bd787e6c4982762ca5a8b3899649dea4a7b9756ee86bfa33bee62bc4ac74538",
+    "sha256": "d778589be1e9e52339d7e94bb11c7355f9507f95dad9fe5acc11a8dc3bc8377f",
     "bytes": 1346
   },
   {
@@ -46,13 +46,13 @@
   },
   {
     "path": "docs/HISTORIE.md",
-    "sha256": "0dd026ad81e16b0beee7d4d04cbf7a8fb40a5aa222e9a8387d3efa7edf69ab75",
-    "bytes": 17322
+    "sha256": "e095ee281f887229498a77a224fbc20a606f7ea36b2d6d99a97f549af9317ec4",
+    "bytes": 18507
   },
   {
     "path": "docs/KI-EINRICHTUNG.md",
-    "sha256": "b26a894f62e6d1ca7cad5b7fc8c8248f9fae0dd40b620aa40fc77ce888b191c5",
-    "bytes": 15595
+    "sha256": "3e69837788a92e66e383a4c392b1079a8e70cedfdd815051ec97f6054ab1c0dc",
+    "bytes": 15651
   },
   {
     "path": "docs/NACHARBEIT-CLAUDE-011.md",
@@ -76,7 +76,7 @@
   },
   {
     "path": "docs/UEBERGABE.md",
-    "sha256": "5df648ddf608c1b425f6a4e87b045a26ec17f777eb3aa06b97bb262dba123d9e",
+    "sha256": "bdcba809ea4e3e071fb70f728ac9d0de494b3ed54a8bf5be173deedae982b8de",
     "bytes": 22495
   },
   {
@@ -86,12 +86,12 @@
   },
   {
     "path": "docs/WERKZEUGE.md",
-    "sha256": "01099ad3da681143fc8c98de80e4dc22632c0097ea74e80366bfc9893322ef65",
-    "bytes": 19468
+    "sha256": "2f0eb3999faa0ca8a542e5c90b9880653ab0236b42637bf6b9b3dc80e46fcaf0",
+    "bytes": 19620
   },
   {
     "path": "docs/WIEDERAUFBAU.md",
-    "sha256": "7a03efb7f83123f35e5d413dc9bdbbdf009bd73b4163020582e0191b7465a448",
+    "sha256": "3415d4fa1b87a1102b6a2827c27003e62b55176f4a9329fc3db8d14dcce9bb39",
     "bytes": 4164
   },
   {
@@ -101,7 +101,7 @@
   },
   {
     "path": "src/citavi_bridge_mcp/__init__.py",
-    "sha256": "594ac9438759ec96b03780e387208bc1c2b30e03bbdb32d4b1d8e996295d8193",
+    "sha256": "201764223d321888971287ace5ab457e566e930377d82a3689e4042d1bd58a7a",
     "bytes": 102
   },
   {
@@ -141,7 +141,7 @@
   },
   {
     "path": "src/citavi_bridge_mcp/config.py",
-    "sha256": "e1612210fdaa91562fca7e68a22d4f0827e74be41937fcf65edf1b4d080d12c2",
+    "sha256": "9f272f7516ee77df94d02edd8aa69f087a05890bcb7bc6a986c670630f73818d",
     "bytes": 5297
   },
   {
@@ -156,13 +156,13 @@
   },
   {
     "path": "src/citavi_bridge_mcp/guided_setup.py",
-    "sha256": "4ab5e09712d1845933f2b940f7e0e08fcba48f16e9786a593d5f3e2aad5f7cef",
-    "bytes": 45083
+    "sha256": "8aacb452057d8db3d441400b8737912add9fefbed4c070bad765f124871087aa",
+    "bytes": 36570
   },
   {
     "path": "src/citavi_bridge_mcp/hints.py",
-    "sha256": "ebf1f5ce1e2784111b07c6df01e894a4933d95642e94b832cc71e2bb3c018c84",
-    "bytes": 23986
+    "sha256": "2edeb3f865a05b0045b478c596f73a00b592a81c86940f25183deed0a552d6a9",
+    "bytes": 24105
   },
   {
     "path": "src/citavi_bridge_mcp/index.py",
@@ -173,6 +173,11 @@
     "path": "src/citavi_bridge_mcp/pdf_index.py",
     "sha256": "9c9b196cb160f1be40a92698c32a11c2dd56628cbe88badd586d3682b9455483",
     "bytes": 12351
+  },
+  {
+    "path": "src/citavi_bridge_mcp/pending.py",
+    "sha256": "491c8feb036fccdd37c80840a706afc93c9381255b6e7a44c0e9a0c7c944a842",
+    "bytes": 2586
   },
   {
     "path": "src/citavi_bridge_mcp/process_check.py",
@@ -201,8 +206,8 @@
   },
   {
     "path": "src/citavi_bridge_mcp/server.py",
-    "sha256": "ff38a5ed63a952f3c321c46e80347ce10a7345d0a9463343ec62735147635413",
-    "bytes": 158731
+    "sha256": "5cafd4bb9f4bd5032886552cfe6a6984888badb831ab32100cb90d2dc0d8b727",
+    "bytes": 162364
   },
   {
     "path": "src/citavi_bridge_mcp/setup_tx.py",
@@ -266,8 +271,8 @@
   },
   {
     "path": "tests/test_ap20_scenarios.py",
-    "sha256": "72739fb563b438bbb89857efd0b9a1198233abf23951c2584a2ebf936e54b24b",
-    "bytes": 10162
+    "sha256": "53a1a9b4d7e4541f1fadb937a322d9620deaa6e67d8df97cf5b59fe9efa6858e",
+    "bytes": 10198
   },
   {
     "path": "tests/test_client.py",
@@ -291,8 +296,8 @@
   },
   {
     "path": "tests/test_guided_setup.py",
-    "sha256": "9f0389c9da64da7c2195c9f2b4bd8abc0d8e67fdc6c4df6d818881d7071bdc58",
-    "bytes": 17137
+    "sha256": "6fe5e6448c5b31f6ecb7706ecd44b3cc0075023b6c62e5bafe0e93098c25f1ff",
+    "bytes": 17370
   },
   {
     "path": "tests/test_index.py",
@@ -331,8 +336,8 @@
   },
   {
     "path": "tests/test_rc18_rebind_and_compare.py",
-    "sha256": "bf8025be675566c549f2b577c712f8175590803c33ff04ec3ab0eb684daab9aa",
-    "bytes": 63352
+    "sha256": "1b3958a4710c963602d1d4b292f1e91a6b3c805f5249523a38961a275568ffeb",
+    "bytes": 63546
   },
   {
     "path": "tests/test_rc3_review_regressions.py",
@@ -351,8 +356,8 @@
   },
   {
     "path": "tests/test_rc7_review_regressions.py",
-    "sha256": "51107ba0577bdac2fbaeeb403cd4b2d2a2e1cb5a8bd17eb185744741dc84c021",
-    "bytes": 33940
+    "sha256": "249f3f2c12bcc8398b4bebad7abd7f4bfcd6a5aa365b15d3fb8b16ee6159d265",
+    "bytes": 34238
   },
   {
     "path": "tests/test_rc8_review_regressions.py",
@@ -426,8 +431,8 @@
   },
   {
     "path": "tests/test_v100_review.py",
-    "sha256": "1acb5abfe3143299895b798eea2d268c3b56529fafd1b94e85d241077fa6b4c2",
-    "bytes": 59914
+    "sha256": "088632cef9839f99ae847394d555de58840316c51732c841c9b546a975fe62d7",
+    "bytes": 59973
   },
   {
     "path": "tests/test_v110_confirmation.py",
@@ -436,8 +441,8 @@
   },
   {
     "path": "tests/test_v110_usability.py",
-    "sha256": "2a19b454542fd2108e5c580bd23083ca285dccc30467fb6ddc88d1dfa1da604c",
-    "bytes": 15139
+    "sha256": "30ed315a01519243fad2ef35e98b8402276cef819955b62ba26188b3b9ddd6ba",
+    "bytes": 15605
   },
   {
     "path": "tests/test_v120_tokens.py",
@@ -483,6 +488,11 @@
     "path": "tests/test_v140_word_binding.py",
     "sha256": "b90f537d4ddef0e97a279d2dcb778ca6eb84a3d9b52dde461e72f0a2b56f04f8",
     "bytes": 2442
+  },
+  {
+    "path": "tests/test_v141_switch.py",
+    "sha256": "ab27aac72ca8d2b909f47ddf08e18e3aec21ec7c5f6a81d0663c176d627fb8a5",
+    "bytes": 22360
   },
   {
     "path": "tests/test_vendor_duplicates.py",

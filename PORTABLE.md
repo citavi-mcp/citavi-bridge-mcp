@@ -1,8 +1,8 @@
-# Citavi Bridge v1.4.0 für Claude Code und Claude Desktop
+# Citavi Bridge v1.4.1 für Claude Code und Claude Desktop
 
 > **Inoffizielle Erweiterung** · Citavi Bridge ist ein unabhängiges Projekt ohne Partnerschaft, offizielle Unterstützung oder Empfehlung durch Lumivero, den Hersteller von Citavi.
 
-Das MCP-Kit enthält die Brücke `bruecke-10.1-v1.4.0` und verwendet das Planformat `10.1-rc15`.
+Das MCP-Kit enthält die Brücke `bruecke-10.1-v1.4.1` und verwendet das Planformat `10.1-rc15`.
 
 Die [PDF-Freigabe](docs/ZUGRIFF.md) ist zu Beginn jeder Sitzung ausgeschaltet.
 [Agenteninstallation](AGENTS.md) · [Werkzeugkatalog](docs/WERKZEUGE.md) · [Sicherung](docs/WIEDERAUFBAU.md)
@@ -31,12 +31,12 @@ Wähle **Extras → Citavi Bridge verbinden…**. Folge der [Anleitung](docs/KI-
 
 ## Einrichtung und Update für Makro und Agent
 
-Das Paket `citavi-bridge-mcp-1.4.0.mcpb` aktualisiert die Erweiterung und das mitgelieferte Makro.
+Das Paket `citavi-bridge-mcp-1.4.1.mcpb` aktualisiert die Erweiterung und das mitgelieferte Makro.
 Für eine geführte Einrichtung per KI-Assistent siehe `docs/KI-EINRICHTUNG.md`.
 Nach einem Update das alte Brückenfenster schließen, im bisherigen
 Verbindungsordner `setup_update` ausführen und die aktualisierte
 `Citavi-Verbinden.cs` in Citavi neu öffnen und starten. Die Erweiterung
-und ihre Werkzeugliste neu laden. Nach einem abgewiesenen Schreibversuch
+muss dafür nicht neu gestartet werden. Nach einem abgewiesenen Schreibversuch
 zuerst Zustand und Journal prüfen, dann einen neuen Plan vorbereiten.
 
 Voraussetzungen: Windows, Citavi 7 mit passendem SDK, `uv` (verwaltet Python 3.12 ueber
@@ -67,7 +67,8 @@ Für `list_references_full` und `check_project` reicht `search,analysis`.
 Den Verbindungsordner beibehalten. Die Erweiterung aus- und wieder einschalten.
 Falls der laufende Chat noch die alte Liste zeigt, die Werkzeugliste des Servers
 (z. B. `remote-devices`) ausdrücklich neu laden oder einen neuen Chat öffnen.
-Im Betriebsmodus verschwinden die Setup-Werkzeuge erwartungsgemäß.
+Die vier Setup-Werkzeuge bleiben immer in der Liste. Ein Neustart ist nur nach
+einer Änderung der Werkzeuggruppen nötig, nicht nach Einrichtung oder Update.
 
 `bridge_status` nennt die MCP-Adapterversion unter `control.adapter_code.version`.
 Der zugehörige SHA-256 fasst die Python-Module zusammen. Das gesamte MCPB-Archiv
@@ -79,19 +80,19 @@ Abgleich ausgewählte Daten nach der Synchronisierung in Citavi Web prüfen.
 - **Standard (ungesetzt):** Nur `core` (5 lesende Basis-Werkzeuge: `bridge_status`, `list_references`, `get_field`, `export_snapshot`, `plan_word_chapters`).
 - **Vollstaendig lesend:** `CITAVI_MCP_TOOLSETS=all-readonly` (oder `all`) aktiviert ausschliesslich `core,search,knowledge,analysis,pdf,semantic` – niemals `write` (weitergereicht durch `desktop/launch.cjs`).
 - **Offline-Index (Schema-Version 5):** `sync_index` baut `<Verbindungsordner>\Index\citavi-index.sqlite3` atomar aus einem frischen Projekt-Snapshot (inkl. `KnowledgeItemCategories`-Positionszusatz `Kategorie-ID:Position` und einheitlicher Unicode-/FTS5-Normalisierung). Anschliessend funktionieren `index_status`, `search_references`, `get_reference_detail`, `export_bibtex`, `export_csl_json`, `search_knowledge_items`, `list_categories_tree(source="index")`, `list_uncategorized`, `audit_citation_readiness`, `find_duplicates(source="index")`, `check_citability` und `semantic_search` auch bei geschlossenem Citavi-Makro. Bei fehlendem Index oder älterem Schema synchronisieren `check_project` und `list_references_full` automatisch. Für andere Offline-Abfragen zuerst `sync_index` aufrufen.
-- **Doppelt gesicherter Schreibmodus (optional):** Schreibwerkzeuge (`make_change`, `prepare_change`, `prepare_remove_attachment`, `run_pdf_import_batch`, `apply_write_plan`, `save_project`, `rebaseline_write_state` und die übrigen der Gruppe `write`) werden nur registriert, wenn **sowohl** das explizite Token `write` in `CITAVI_MCP_TOOLSETS` (z. B. `all-readonly,write`) **als auch** ein freigegebener Schreibmodus (`CloudTestWrites`, `CloudOriginalWrites` oder für eine Projektkopie das experimentelle `LocalWrites`, jeweils mit `read_only=false`) in `machine.json` konfiguriert ist. Änderungen erfordern SHA-256-Planbindung, `<24h`-Archivbeleg, manuelle Checkbox und `save_project`. `make_change` führt Planen, Anwenden und Speichern in einem Aufruf aus. **Hinweis PDF-Upload:** Plaene mit PDF-Upload tragen `sdk_save_during_apply=true`, da die Bruecke bereits waehrend `apply_write_plan` interne SDK-Saves ausfuehrt; `apply_write_plan` weist `sdk_upload_save_count`, `upload_outcome`, `requires_final_save`, Verifikationsumfang (`diff_verified`, `highlight_diff_verified`, `verification_scope`) und `native_request_id` (fuer die Operation `undo`) getrennt aus (`remoteVerified=false`). (`LocalTest` ist fuer geplante MCP-Schreibvorgaenge deaktiviert.)
+- **Doppelt gesicherter Schreibmodus (optional):** Schreibwerkzeuge (`make_change`, `prepare_change`, `prepare_remove_attachment`, `run_pdf_import_batch`, `apply_write_plan`, `save_project`, `rebaseline_write_state` und die übrigen der Gruppe `write`) stehen in der Liste, wenn das explizite Token `write` in `CITAVI_MCP_TOOLSETS` gesetzt ist (z. B. `all-readonly,write`), und arbeiten nur, wenn **zusätzlich** ein freigegebener Schreibmodus (`CloudTestWrites`, `CloudOriginalWrites` oder für eine Projektkopie das experimentelle `LocalWrites`, jeweils mit `read_only=false`) in `machine.json` konfiguriert ist. Änderungen erfordern SHA-256-Planbindung, `<24h`-Archivbeleg, manuelle Checkbox und `save_project`. `make_change` führt Planen, Anwenden und Speichern in einem Aufruf aus. **Hinweis PDF-Upload:** Plaene mit PDF-Upload tragen `sdk_save_during_apply=true`, da die Bruecke bereits waehrend `apply_write_plan` interne SDK-Saves ausfuehrt; `apply_write_plan` weist `sdk_upload_save_count`, `upload_outcome`, `requires_final_save`, Verifikationsumfang (`diff_verified`, `highlight_diff_verified`, `verification_scope`) und `native_request_id` (fuer die Operation `undo`) getrennt aus (`remoteVerified=false`). (`LocalTest` ist fuer geplante MCP-Schreibvorgaenge deaktiviert.)
 
 ## Betrieb in Claude Desktop und Claude Code
 
 1. **Claude Desktop (`.mcpb` mit geführtem Setup – ohne Dateien zu kopieren):**
    Die per `tools/build.py` erzeugte `.mcpb`-Datei in Claude Desktop installieren und einen kurzen
    privaten Ordner wählen (z. B. `C:\CitaviPrivat`, darf komplett leer sein). Optional `toolsets`
-   (leer = 7 Werkzeuge, `all-readonly` = alle 40 zum Lesen, `all-readonly,write` = 51 mit Schreiben)
+   (leer = 9 Werkzeuge, `all-readonly` = 42 zum Lesen, `all-readonly,write` = 53 mit Schreiben)
    und optional `uv_path` setzen (`desktop/launch.cjs` findet `uv.exe` sonst automatisch im `PATH`).
-   Auf einem leeren Ordner startet der Server automatisch im **geführten Einrichtungsmodus** (`setup_status`,
-   `setup_initialize`, `setup_update`, `setup_rebind`, `bridge_status`): Claude übernimmt die Projektauswahl mit `use_selection=true` oder fragt nach Name und lokaler .ctv6-Datei bzw. Cloud-ID und Modus, legt `machine.json`, `Citavi-Verbinden.cs` und `Python-Umgebung` direkt
-   im gewählten Ordner an und zeigt den fertigen Pfad zu `Citavi-Verbinden.cs`. Nach einmaligem
-   Aus-/Einschalten der Erweiterung stehen alle konfigurierten Citavi-Werkzeuge bereit.
+   Auf einem leeren Ordner führt Claude durch die Einrichtung (`setup_status`, `setup_initialize`, `setup_update`,
+   `setup_rebind`); die übrigen Werkzeuge stehen schon in der Liste und antworten bis dahin `setup-required`. Claude übernimmt die Projektauswahl mit `use_selection=true` oder fragt nach Name und lokaler .ctv6-Datei bzw. Cloud-ID und Modus, legt `machine.json`, `Citavi-Verbinden.cs` und `Python-Umgebung` direkt
+   im gewählten Ordner an und zeigt den fertigen Pfad zu `Citavi-Verbinden.cs`. Danach sind alle
+   konfigurierten Citavi-Werkzeuge im selben Chat benutzbar.
 2. **Server startet immer:** Claude Desktop und `Start-Claude-Code.cmd` koennen gestartet werden, bevor
    das Citavi-Makro laeuft. Ohne aktive Sitzung liefern Live-Werkzeuge `no-active-bridge-session` mit
    deutschem Hinweis; Offline-Index-Werkzeuge funktionieren weiterhin gegen den letzten Snapshot-Index.

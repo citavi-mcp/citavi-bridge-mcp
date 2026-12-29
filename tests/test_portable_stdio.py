@@ -71,7 +71,7 @@ class PortableIntegration(unittest.IsolatedAsyncioTestCase):
                 async with Client(params,client_info=Implementation(name=name,version='fixture'),
                                   mode='legacy' if name=='synthetic-code-host' else 'auto') as client:
                     tools=await client.list_tools()
-                    self.assertEqual({t.name for t in tools.tools},{'bridge_status','list_references','get_field','export_snapshot','plan_word_chapters','setup_status','setup_rebind'})
+                    self.assertEqual({t.name for t in tools.tools},{'bridge_status','list_references','get_field','export_snapshot','plan_word_chapters','setup_status','setup_initialize','setup_update','setup_rebind'})
                     for tool,args in [('bridge_status',{}),('list_references',{'limit':2}),
                                       ('get_field',{'reference_id':RID,'field':'Title'})]:
                         reply=await client.call_tool(tool,args)
@@ -187,7 +187,7 @@ class PortableIntegration(unittest.IsolatedAsyncioTestCase):
         async with asyncio.timeout(60):
             async with Client(params) as client:
                 tools = await client.list_tools()
-                self.assertEqual(len(tools.tools), 7)
+                self.assertEqual(len(tools.tools), 9)
                 reply = await client.call_tool('bridge_status', {})
                 self.assertTrue(reply.is_error)
                 self.assertEqual(reply.structured_content['control']['code'], 'no-active-bridge-session')
@@ -203,7 +203,7 @@ class PortableIntegration(unittest.IsolatedAsyncioTestCase):
         async with asyncio.timeout(25):
             async with Client(params) as client:
                 tools=await client.list_tools()
-                self.assertEqual({t.name for t in tools.tools},{'bridge_status','list_references','get_field','export_snapshot','plan_word_chapters','setup_status','setup_rebind'})
+                self.assertEqual({t.name for t in tools.tools},{'bridge_status','list_references','get_field','export_snapshot','plan_word_chapters','setup_status','setup_initialize','setup_update','setup_rebind'})
                 reply=await client.call_tool('bridge_status',{})
                 self.assertTrue(reply.is_error)
                 ctrl=reply.structured_content['control']
@@ -222,7 +222,7 @@ class PortableIntegration(unittest.IsolatedAsyncioTestCase):
         async with asyncio.timeout(25):
             async with Client(params) as client:
                 tools=await client.list_tools()
-                self.assertEqual(len(tools.tools),7)
+                self.assertEqual(len(tools.tools),9)
                 reply=await client.call_tool('list_references',{'offset':0,'limit':5})
                 self.assertTrue(reply.is_error)
                 ctrl=reply.structured_content['control']

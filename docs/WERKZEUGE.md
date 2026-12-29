@@ -2,7 +2,7 @@
 
 [Start](../README.md) · [Installation](../AGENTS.md) · [Sicherheitsgrenzen](ZUGRIFF.md)
 
-Der laufende Host zeigt standardmässig sieben Werkzeuge, mit `all-readonly` insgesamt 40 und mit `all-readonly,write` 51. `all` bleibt lesend. Die 35 Planungswerkzeuge unter **Operationen von make_change und prepare_change** stehen nicht einzeln in der Werkzeugliste, damit sie nicht jedes Gespräch belasten. Aufgerufen werden sie über `make_change` oder `prepare_change`, zum Beispiel mit `operation="rename_person"`. Ihre eigenen Namen funktionieren weiterhin. `setup_initialize` und `setup_update` erscheinen im Einrichtungsmodus. Dort ist `bridge_status` eine Verbindungsprobe mit optionalem `verbose`.
+Der laufende Host zeigt standardmässig neun Werkzeuge, mit `all-readonly` insgesamt 42 und mit `all-readonly,write` 53. Ob geschrieben werden darf, entscheidet bei jedem Aufruf der Modus der Verbindung. `all` bleibt lesend. Die 35 Planungswerkzeuge unter **Operationen von make_change und prepare_change** stehen nicht einzeln in der Werkzeugliste, damit sie nicht jedes Gespräch belasten. Aufgerufen werden sie über `make_change` oder `prepare_change`, zum Beispiel mit `operation="rename_person"`. Ihre eigenen Namen funktionieren weiterhin. Die Werkzeugliste ist vor und nach der Einrichtung dieselbe. Bis die Verbindung eingerichtet und auf dem Stand der Erweiterung ist, antworten die Betriebswerkzeuge `setup-required` und nennen den nächsten Schritt.
 
 ## Drei Einstiege
 

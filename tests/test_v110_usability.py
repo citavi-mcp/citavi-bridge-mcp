@@ -23,7 +23,8 @@ from citavi_bridge_mcp.safety import BridgeError
 from citavi_bridge_mcp.toolsets import ENV_VAR_NAME, UNKNOWN_TOOLSET_WARNING, resolve_toolsets
 from test_v100_review import CLOUD_ID, ROOT, TempDirCase
 
-CORE = {"bridge_status", "list_references", "get_field", "export_snapshot", "plan_word_chapters", "setup_status", "setup_rebind"}
+CORE = {"bridge_status", "list_references", "get_field", "export_snapshot", "plan_word_chapters", "setup_status",
+        "setup_initialize", "setup_update", "setup_rebind"}
 
 
 class ConnectionCase(TempDirCase):
@@ -87,6 +88,7 @@ class DownloadsAreAnnounced(ConnectionCase):
     async def test_instructions_and_next_steps_announce_the_wait(self):
         folder = self.connection()
         machine = json.loads((folder / "machine.json").read_text(encoding="utf-8"))
+        (folder / "machine.json").write_text(json.dumps({**machine, "kit_id": "0" * 64}), encoding="utf-8")
         for server in (self.guided(self.base / "neu"),
                        self.guided(folder, initial_state="update_required", existing_machine=machine)):
             self.assertIn("einige Minuten", server.instructions)
@@ -129,12 +131,18 @@ class SetupErrorsInPlainGerman(ConnectionCase):
     async def test_raw_text_moves_to_data(self):
         raw = "uv sync failed for Python-Umgebung: error: C:/geheim"
         stale = self.connection()
-        machine = json.loads((stale / "machine.json").read_text(encoding="utf-8"))
+        current = (stale / "machine.json").read_text(encoding="utf-8")
+        machine = json.loads(current)
+        older = json.dumps({**machine, "kit_id": "0" * 64})
         for folder, state, tool, arguments, target in (
             (self.base / "neu", {}, "setup_initialize", {"cloud_id": CLOUD_ID, "project_name": "Beispiel"}, "initialize"),
             (stale, {"initial_state": "update_required", "existing_machine": machine}, "setup_update", {}, "update"),
             (stale, {}, "setup_rebind", {"cloud_id": CLOUD_ID, "project_name": "Beispiel"}, "rebind"),
         ):
+            if target == "update":
+                (stale / "machine.json").write_text(older, encoding="utf-8")
+            elif target == "rebind":
+                (stale / "machine.json").write_text(current, encoding="utf-8")
             with self.subTest(tool=tool), mock.patch.object(setup, target, side_effect=ValueError(raw)):
                 async with Client(self.guided(folder, **state)) as client:
                     reply = (await client.call_tool(tool, arguments)).structured_content

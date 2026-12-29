@@ -106,7 +106,7 @@ EXTENDED_CONTROL_HINTS: dict[str, str] = {
     "write-mode-not-authorized": (
         "Diese Verbindung ist nicht für Änderungen eingerichtet. Es wurde nichts geändert. Nötig sind eine Verbindung mit "
         "Schreibmodus und der Eintrag write im Feld «Werkzeuggruppen (optional)» der Erweiterung, zum Beispiel all-readonly,write. "
-        "Danach die Erweiterung aus- und wieder einschalten."
+        "Nach einer Änderung an diesem Feld muss die Erweiterung neu starten."
     ),
     "archive-evidence-missing": (
         "Es fehlt eine geprüfte Sicherung, die höchstens 24 Stunden alt ist. Dieser Aufruf hat nichts geändert. Bitte die Person, im "
@@ -299,8 +299,9 @@ def setup_error_hint(exc: Exception) -> str:
     if text:
         return text
     if isinstance(exc, OSError):
-        text = ("Eine Datei im Verbindungsordner ist gesperrt oder nicht erreichbar. Schliesse das Brückenfenster und Programme, "
-                "die den Ordner verwenden, und starte den Schritt noch einmal.")
+        text = ("Eine Datei im Verbindungsordner ist gesperrt oder nicht erreichbar, weil ein anderes Programm sie offen hält "
+                "(etwa das Brückenfenster oder ein zweites Chatfenster). Schliesse es und starte den Schritt noch einmal. "
+                "Die bisherige Umgebung bleibt benutzbar.")
     else:
         text = next((hint for start, hint in SETUP_ERROR_HINTS if str(exc).startswith(start)),
                     "Der Einrichtungsschritt wurde abgebrochen. Rufe setup_status auf, bevor du ihn wiederholst. "

@@ -3,9 +3,9 @@
   "name": "citavi-file-bridge-readonly",
   "display_name": "Citavi Bridge",
   "license": "MIT",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Verbindet Claude mit genau einem Citavi-Projekt. Ab Werk liest die Erweiterung nur. Änderungen gibst du in Citavi selbst frei.",
-  "long_description": "Mit dieser Erweiterung durchsucht und prüft Claude deine Literatur in Citavi 7.5 für Windows. Sie arbeitet mit genau einem Projekt, das du selbst auswählst.\n\n**Vor dem ersten Start** installierst du einmalig das kostenlose Hilfsprogramm uv. Öffne dazu im Startmenü «Windows PowerShell» und führe `winget install --id astral-sh.uv -e` aus.\n\n**Lesen.** Ab Werk sind nur die Grundwerkzeuge aktiv. Für Suche und Prüflisten trägst du im Feld «Werkzeuggruppen» `search,analysis` ein.\n\n**Schreiben.** Schreibwerkzeuge erscheinen nur, wenn du im selben Feld zusätzlich `write` einträgst und deine Verbindung für Änderungen eingerichtet ist (LocalWrites, CloudTestWrites oder CloudOriginalWrites). Der lokale Schreibmodus LocalWrites ist experimentell, verwende ihn nur mit einer Kopie. Jede Änderung braucht ausserdem deine Freigabe im Brückenfenster und eine Sicherung, die höchstens 24 Stunden alt ist.\n\nBei Cloud-Projekten liest die Erweiterung den Stand, den Citavi auf deinem Rechner gespeichert hat. Citavi Bridge ist ein unabhängiges Projekt und wird vom Hersteller von Citavi nicht unterstützt.",
+  "long_description": "Mit dieser Erweiterung durchsucht und prüft Claude deine Literatur in Citavi 7.5 für Windows. Sie arbeitet mit genau einem Projekt, das du selbst auswählst.\n\n**Vor dem ersten Start** installierst du einmalig das kostenlose Hilfsprogramm uv. Öffne dazu im Startmenü «Windows PowerShell» und führe `winget install --id astral-sh.uv -e` aus.\n\n**Lesen.** Ab Werk sind nur die Grundwerkzeuge aktiv. Für Suche und Prüflisten trägst du im Feld «Werkzeuggruppen» `search,analysis` ein.\n\n**Schreiben.** Schreibwerkzeuge stehen in der Liste, wenn du im selben Feld zusätzlich `write` einträgst. Schreiben können sie nur, wenn deine Verbindung für Änderungen eingerichtet ist (LocalWrites, CloudTestWrites oder CloudOriginalWrites). Der lokale Schreibmodus LocalWrites ist experimentell, verwende ihn nur mit einer Kopie. Jede Änderung braucht ausserdem deine Freigabe im Brückenfenster und eine Sicherung, die höchstens 24 Stunden alt ist.\n\nBei Cloud-Projekten liest die Erweiterung den Stand, den Citavi auf deinem Rechner gespeichert hat. Citavi Bridge ist ein unabhängiges Projekt und wird vom Hersteller von Citavi nicht unterstützt.",
   "author": {
     "name": "Citavi Bridge project"
   },
@@ -44,7 +44,7 @@
     "toolsets": {
       "type": "string",
       "title": "Werkzeuggruppen (optional)",
-      "description": "Leer lassen: nur die Grundwerkzeuge zum Lesen. Für Suche und Prüflisten trage search,analysis ein. all-readonly schaltet alle lesenden Werkzeuge ein. all-readonly,write ergänzt Schreibwerkzeuge, wenn die Verbindung dafür eingerichtet ist. Bei einem unbekannten Namen starten nur die Grundwerkzeuge. Schalte die Erweiterung nach einer Änderung aus und wieder ein.",
+      "description": "Leer lassen: nur die Grundwerkzeuge zum Lesen. Für Suche und Prüflisten trage search,analysis ein. all-readonly schaltet alle lesenden Werkzeuge ein. all-readonly,write ergänzt Schreibwerkzeuge. Schreiben können sie nur, wenn die Verbindung dafür eingerichtet ist. Bei einem unbekannten Namen starten nur die Grundwerkzeuge. Schalte die Erweiterung nach einer Änderung aus und wieder ein.",
       "required": false
     },
     "uv_path": {
@@ -79,6 +79,14 @@
     {
       "name": "setup_status",
       "description": "Zeigt die Einrichtung der Verbindung und den nächsten Schritt."
+    },
+    {
+      "name": "setup_initialize",
+      "description": "Richtet die Verbindung in einem leeren Ordner ein. Ändert keine bestehende Bindung."
+    },
+    {
+      "name": "setup_update",
+      "description": "Bringt Makro und Python-Umgebung auf den Stand der Erweiterung. Die Bindung bleibt."
     },
     {
       "name": "setup_rebind",

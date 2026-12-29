@@ -102,7 +102,8 @@ class GuidedSetupTests(unittest.IsolatedAsyncioTestCase):
         )
         async with Client(srv) as client:
             tool_names = {t.name for t in (await client.list_tools()).tools}
-            self.assertEqual(tool_names, {"setup_status", "setup_initialize", "setup_update", "setup_rebind", "bridge_status"})
+            self.assertEqual(tool_names, {"setup_status", "setup_initialize", "setup_update", "setup_rebind", "bridge_status",
+                                          "list_references", "get_field", "export_snapshot", "plan_word_chapters"})
 
             st0 = (await client.call_tool("setup_status", {})).structured_content
             self.assertEqual(st0["control"]["setup_state"], "needs_initialization")
@@ -136,9 +137,9 @@ class GuidedSetupTests(unittest.IsolatedAsyncioTestCase):
             })
             self.assertFalse(init_res.is_error, init_res.content)
             sc = init_res.structured_content
-            self.assertEqual(sc["control"]["setup_state"], "initialized_reload_recommended")
+            self.assertEqual(sc["control"]["setup_state"], "ready")
             steps = " ".join(sc["data"]["next_steps"])
-            for term in ("Werkzeugliste", "remote-devices", "search,analysis", "check_project", "list_references_full",
+            for term in ("Alle Werkzeuge", "search,analysis", "check_project", "list_references_full",
                          "Add-on-ZIP", r"CloudTestWrites\CitaviBridge-Makro.cs", "Citavi-Verbinden.cs", "Verbunden", "PDF-Inhalte"):
                 self.assertIn(term, steps)
             macro_path = Path(sc["data"]["macro_path"])
@@ -197,8 +198,9 @@ class GuidedSetupTests(unittest.IsolatedAsyncioTestCase):
                 bs_ok = await client.call_tool("bridge_status", {})
                 self.assertFalse(bs_ok.is_error, bs_ok.content)
                 self.assertEqual(bs_ok.structured_content["control"]["outcome"], "success")
-                self.assertTrue(bs_ok.structured_content["control"]["reload_recommended"])
-                self.assertEqual([step["done"] for step in bs_ok.structured_content["data"]["checklist"]], [True] * 4)
+                self.assertFalse(bs_ok.structured_content["control"]["reload_recommended"])
+                done = (await client.call_tool("setup_status", {})).structured_content["data"]["checklist"]
+                self.assertEqual([step["done"] for step in done], [True] * 4)
                 guide = conn / "KURZANLEITUNG.md"
                 self.assertIn("Ganze Sitzung", guide.read_text(encoding="utf-8-sig"))
                 guide.write_text("Meine Notizen", encoding="utf-8")
@@ -206,7 +208,7 @@ class GuidedSetupTests(unittest.IsolatedAsyncioTestCase):
                 stop.set()
                 th.join(3)
 
-        # After reload: resolve_startup enters normal 'ready' mode!
+        # A new process: resolve_startup enters normal 'ready' mode!
         mode_ready, _, _, m_ready = host.resolve_startup(conn, root=REPO, allow_setup=True)
         self.assertEqual(mode_ready, "ready")
         self.assertEqual(m_ready["project_name"], "CitaviBridgeTest-Guided")
@@ -234,8 +236,8 @@ class GuidedSetupTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(upd_res.structured_content["data"]["checklist"][-1]["done"])
             self.assertEqual(guide.read_text(encoding="utf-8"), "Meine Notizen")
             self.assertFalse(upd_res.is_error, upd_res.content)
-            self.assertEqual(upd_res.structured_content["control"]["setup_state"], "initialized_reload_recommended")
-            self.assertIn("Werkzeugliste", " ".join(upd_res.structured_content["data"]["next_steps"]))
+            self.assertEqual(upd_res.structured_content["control"]["setup_state"], "ready")
+            self.assertIn("Alle Werkzeuge", " ".join(upd_res.structured_content["data"]["next_steps"]))
         self.assertEqual(json.loads((conn / "machine.json").read_text())["kit_id"], kit_id)
         self.assertEqual(json.loads((conn / "machine.json").read_text())["cloud_id"], cid)
 
@@ -326,7 +328,8 @@ class GuidedSetupTests(unittest.IsolatedAsyncioTestCase):
                         by_id[msg.get("id")] = msg
 
             tool_names = {t["name"] for t in by_id[1]["result"]["tools"]}
-            self.assertEqual(tool_names, {"setup_status", "setup_initialize", "setup_update", "setup_rebind", "bridge_status"})
+            self.assertEqual(tool_names, {"setup_status", "setup_initialize", "setup_update", "setup_rebind", "bridge_status",
+                                          "list_references", "get_field", "export_snapshot", "plan_word_chapters"})
 
             # Separate clean EOF shutdown check after all responses have been received
             proc.stdin.close()
