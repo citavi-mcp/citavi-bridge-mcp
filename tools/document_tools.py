@@ -56,7 +56,7 @@ find_duplicates|Kandidaten für Dubletten zur manuellen Kontrolle auflisten.
 audit_citation_readiness|Fehlende Pflichtangaben wie bei `check_project` ermitteln. Datum und Jahr des Elternwerks zählen mit.
 audit_dissertation_checklist|Bestand anhand der wissenschaftlichen Prüfliste auswerten.
 list_word_placeholders|Citavi-Felder nach Titel-ID, Fussnoten-ID oder sichtbarer Nummer filtern. limit 1–500, offset ab 0. Gelöschte Verweise entfallen. ignored_notes zählt Einträge ohne eindeutigen aktiven Verweis. Seitenweise Nummern sind ohne Word-Layout unbekannt.
-plan_chapter_category_diff|Word-Gliederung mit vorhandenen Kategorien vergleichen.
+plan_chapter_category_diff|Kategorien nach der Word-Gliederung planen, anwenden mit make_change.
 check_citability|Übergebenen Textausschnitt heuristisch auf Zitierbarkeit prüfen.
 get_citation_style|Aktiven und geladene Zitationsstile abfragen.
 render_bibliography|1–50 Titel als einzelne Literaturangaben mit geladenem Stil prüfen. Zeigt Kursivschrift, Kapitälchen und vom SDK gemeldete Stilfehler. Keine Ausführung eigener Stilmakros.

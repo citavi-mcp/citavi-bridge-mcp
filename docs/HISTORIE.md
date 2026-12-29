@@ -2,6 +2,18 @@
 
 Zur Installation der aktuellen Version siehe die [Startseite](../README.md).
 
+## Neu in 1.4.0
+
+Diese Version ist mit automatischen Tests und den Citavi-Programmbibliotheken geprüft, aber noch nicht in einem laufenden Citavi. Probiere Änderungen zuerst mit einem Testprojekt aus.
+
+- Der Kapitelabgleich läuft in einem Zug: `plan_chapter_category_diff` legt den Plan lokal ab, `make_change` mit `apply_chapter_plan` wendet ihn an, `undo_chapter_plan` nimmt ihn zurück. Er entfernt nur, was er selbst zugeordnet hat, und löscht nichts von Hand Angelegtes.
+- Ebenen zählen nur, wenn das Dokument sie benutzt. Auf Wunsch tragen die Kategorien die Gliederungsnummern aus dem Inhaltsverzeichnis, und nicht zitierte Titel kommen in eine Sammelkategorie.
+- Eine lange Sicherung bricht den Neuabgleich nicht mehr ab. Die Brücke wartet bis zu 20 Minuten und übernimmt eine verspätete Sicherung.
+- Hat Citavi nur Dateien in den Zwischenspeicher geladen, gilt das beim Vergleich nicht mehr als Abweichung.
+- Die Bindung einer Word-Datei an ein Cloud-Projekt wird erkannt.
+- Ist die Antwortdatei beim Lesen gesperrt, liest der Adapter sie erneut, ohne den Auftrag zu wiederholen.
+- Ein Plan darf mehr Kategorien anlegen.
+
 ## Neu in 1.3.1
 
 Diese Version ist mit automatischen Tests und den Citavi-Programmbibliotheken geprüft, aber noch nicht in einem laufenden Citavi. Probiere Änderungen zuerst mit einem Testprojekt aus.

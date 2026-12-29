@@ -12,8 +12,8 @@ import tempfile
 import zipfile
 
 HERE = Path(__file__).resolve().parent
-VERSION = "1.3.1"
-KIT_VERSION = "1.3.1"
+VERSION = "1.4.0"
+KIT_VERSION = "1.4.0"
 MODES = ("readonly", "CloudTestWrites", "CloudOriginalWrites", "LocalReadOnly", "LocalWrites")
 BUNDLE = f"citavi-bridge-mcp-{KIT_VERSION}.mcpb"
 PIN = "380f774043f6ef3f89235b452d5589b8b3463107c5e084c5f05752a14515f7cb"

@@ -123,6 +123,8 @@ class OperationalRebindAcceptanceTests(unittest.IsolatedAsyncioTestCase):
         activate_fixture(bootstrap, conn, token, cloud_id, pid, root=REPO)
         return sdir
 
+    compare_kind = "cloud-revision-only"
+
     async def test_acceptance_wrong_cloud_id_detected_and_rebound_without_reload(self):
         # 1. Initialize connection with WRONG cloud_id
         machine = setup.initialize(
@@ -283,7 +285,7 @@ class OperationalRebindAcceptanceTests(unittest.IsolatedAsyncioTestCase):
                             snap.write_bytes(b"<CitaviExchangeData/>")
                             res.set("file", str(snap))
                             res.set("state", "stored-plan-checkpoint-matched")
-                            res.set("comparisonKind", "cloud-revision-only")
+                            res.set("comparisonKind", self.compare_kind)
                             res.set("permanentSaveBlocked", "false")
                             res.set("comparisonRequired", "false")
                             res.set("safetyPlanId", "f1d987f0c20f4a52ba9f7e340d391dd6")
@@ -306,10 +308,14 @@ class OperationalRebindAcceptanceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(cmp_ok.is_error, cmp_ok.content)
                 self.assertIs(cmp_ok.structured_content["control"]["project_mutated"], False)
                 self.assertIs(cmp_ok.structured_content["control"]["comparison_required"], False)
-                self.assertEqual(cmp_ok.structured_content["data"]["comparison_kind"], "cloud-revision-only")
+                self.assertEqual(cmp_ok.structured_content["data"]["comparison_kind"], self.compare_kind)
                 self.assertEqual(cmp_ok.structured_content["data"]["state"], "stored-plan-checkpoint-matched")
             finally:
                 t.join(timeout=5)
+
+    async def test_compare_accepts_local_cache_only(self):
+        self.compare_kind = "local-cache-only"
+        await self.test_acceptance_wrong_cloud_id_detected_and_rebound_without_reload()
 
     async def test_setup_initialize_precheck_detects_open_session_cloud_id_mismatch(self):
         conn = self.base / "precheck-conn"

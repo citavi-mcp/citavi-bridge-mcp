@@ -2,8 +2,7 @@
 
 Never mutates Word documents or Citavi projects. Extracts every Citavi placeholder
 from body, footnotes, and endnotes with its chapter heading path, reference ID,
-Prefix, PageRange, and Suffix, and can compute a category-assignment delta against
-the current Citavi category tree.
+Prefix, PageRange, and Suffix, and reads the outline the chapter sync works with.
 """
 from __future__ import annotations
 
@@ -14,9 +13,12 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from .safety import BridgeError, xml
-from .vendor.plan_word_chapters import W, own_nodes, paragraphs, payload_entries, visible_paragraphs_deep, visible_text
+from .vendor.plan_word_chapters import (W, own_nodes, paragraphs, payload_entries, plain_text, visible_paragraphs_deep,
+                                        visible_text)
 
 _HEADING_STYLE_RE = re.compile(r"^(?:Heading|berschrift|Überschrift)\s*([1-9])$", re.IGNORECASE)
+_TOC_STYLE_RE = re.compile(r"^(?:toc|verzeichnis)\s*[1-9]$", re.IGNORECASE)
+_PAGE_REF_RE = re.compile(r"PAGEREF\s+(_Toc\w+)")
 
 
 def _extract_page_range(raw) -> str:
@@ -59,6 +61,46 @@ def _is_body_text(source: ET.Element) -> bool:
     return level is not None and level.get(W + "val") in ("6", "7", "8", "9")
 
 
+def _deep_heading_style(style_id: str, style: ET.Element | None) -> int | None:
+    name = style.find(W + "name") if style is not None else None
+    for text in (style_id, (name.get(W + "val") or "").strip() if name is not None else ""):
+        match = _HEADING_STYLE_RE.match(text)
+        if match and int(match.group(1)) > 6:
+            return int(match.group(1))
+    return None
+
+
+def _toc_names(body, styles_by_id: dict[str, ET.Element]) -> dict[str, str]:
+    """Bookmark of a heading -> its line in the table of contents, with the number as Word shows it, without the page."""
+    result: dict[str, str] = {}
+    for p in paragraphs(body):
+        style = p.find(W + "pPr/" + W + "pStyle")
+        if style is None:
+            continue
+        sid = (style.get(W + "val") or "").strip()
+        name = styles_by_id[sid].find(W + "name") if sid in styles_by_id else None
+        if not any(_TOC_STYLE_RE.match(text) for text in (sid, (name.get(W + "val") or "") if name is not None else "")):
+            continue
+        nodes = list(own_nodes(p))
+        anchors = {n.get(W + "anchor") for n in p.iter(W + "hyperlink")}
+        anchors.update(_PAGE_REF_RE.findall("".join((n.text or "") + n.get(W + "instr", "") for n in nodes
+                                                     if n.tag in (W + "instrText", W + "fldSimple"))))
+        text = "".join((n.text or "") if n.tag == W + "t" else "\t" if n.tag == W + "tab" else
+                       "-" if n.tag == W + "noBreakHyphen" else "" for n in nodes)
+        parts = [part.strip() for part in text.split("\t")]
+        if len(parts) > 1 and re.fullmatch(r"[0-9]+|[IVXLCDM]+|[ivxlcdm]+", parts[-1]):
+            parts.pop()
+        parts = [part for part in parts if part]
+        # A number written out in words takes a colon ("Erster Abschnitt: …"); "§ 6", "A." and "1." do not.
+        if len(parts) > 1 and len(parts[0].split()) > 1 and parts[0][-1].isalpha():
+            parts[0] += ":"
+        line = " ".join(parts)
+        for anchor in anchors:
+            if line and anchor and anchor.startswith("_Toc"):
+                result[anchor] = line
+    return result
+
+
 def _detect_heading_level(p: ET.Element, styles_by_id: dict[str, ET.Element]) -> int | None:
     ppr = p.find(W + "pPr")
     if ppr is not None:
@@ -74,6 +116,9 @@ def _detect_heading_level(p: ET.Element, styles_by_id: dict[str, ET.Element]) ->
         st = ppr.find(W + "pStyle")
         if st is not None:
             sid = (st.get(W + "val") or "").strip()
+            deep = _deep_heading_style(sid, styles_by_id.get(sid))
+            if deep:
+                return deep
             if sid in styles_by_id and _is_body_text(styles_by_id[sid]):
                 return None
             m = _HEADING_STYLE_RE.match(sid)
@@ -155,6 +200,7 @@ def extract_word_placeholders_bytes(
     *,
     max_level: int = 3,
     only_with_suffix_or_prefix: bool = False,
+    numbered: bool = False,
 ) -> dict:
     """Parse a .docx byte buffer read-only and return all Citavi placeholders and outline paths."""
     if type(max_level) is not int or not 1 <= max_level <= 6:
@@ -204,6 +250,17 @@ def extract_word_placeholders_bytes(
                 styles_by_id[sid] = st
 
     numbers = _footnote_numbers(body, parts.get("word/settings.xml"))
+    # max_level counts the levels the document really uses. A skipped level is no chapter of its own.
+    levels: dict[int, int] = {}
+    for p in paragraphs(body):
+        level = _detect_heading_level(p, styles_by_id)
+        if level is not None and _paragraph_visible_text(p, max_chars=200):
+            levels[level] = 0
+    ranks = {level: rank for rank, level in enumerate(sorted(levels), 1)}
+    toc = _toc_names(body, styles_by_id) if numbered else {}
+    headings: list[tuple[int, str, str]] = []  # (level, name of the category, heading text)
+    titles_by_path: dict[tuple[str, ...], str] = {}
+    unnumbered = 0
     current_headings: list[str] = []
     outline_paths: list[list[str]] = []
     seen_paths: set[tuple[str, ...]] = set()
@@ -266,12 +323,19 @@ def extract_word_placeholders_bytes(
         if lvl is not None:
             heading_text = _paragraph_visible_text(p, max_chars=200)
             if heading_text:
-                if lvl <= max_level:
-                    current_headings = current_headings[: lvl - 1]
-                    while len(current_headings) < lvl - 1:
-                        current_headings.append("(Ohne Ueberschrift)")
-                    current_headings.append(heading_text)
+                if ranks[lvl] <= max_level:
+                    label = heading_text
+                    if numbered:
+                        lines = [toc.get(mark.get(W + "name", "")) for mark in p.iter(W + "bookmarkStart")]
+                        # A line that does not end with the heading belongs to an outdated table of contents.
+                        label = next((line for line in lines
+                                      if line and plain_text(line).endswith(plain_text(heading_text))), heading_text)
+                        unnumbered += label == heading_text and not any(lines)
+                    headings = [h for h in headings if h[0] < lvl]
+                    headings.append((lvl, label, heading_text))
+                    current_headings = [h[1] for h in headings]
                     key = tuple(current_headings)
+                    titles_by_path[key] = heading_text
                     if key not in seen_paths:
                         seen_paths.add(key)
                         outline_paths.append(list(current_headings))
@@ -317,105 +381,10 @@ def extract_word_placeholders_bytes(
     return {
         "max_level": max_level,
         "outline_paths": outline_paths,
+        "titles_by_path": titles_by_path,
+        "headings_without_contents_line": unnumbered,
         "placeholder_count": len(placeholders),
         "ignored_notes": ignored_notes,
         "uncovered_citations": uncovered_citations,
         "placeholders": placeholders,
-    }
-
-
-def compute_chapter_category_diff(
-    extracted: dict,
-    existing_categories_by_path: dict[tuple[str, ...], str],
-    current_ref_category_ids: dict[str, list[str]],
-    known_reference_ids: set[str] | None = None,
-) -> dict:
-    """Compute categories to create and per-reference category add/remove diff.
-
-    With known_reference_ids every citation must lead to exactly one title of the project. Others are only named.
-    """
-    outline_paths: list[list[str]] = extracted.get("outline_paths", [])
-    placeholders: list[dict] = extracted.get("placeholders", [])
-
-    # Categories needed by outline_paths (and any placeholder chapter_path)
-    needed_paths: list[list[str]] = []
-    seen_needed: set[tuple[str, ...]] = set()
-    for path in outline_paths:
-        if path:
-            t = tuple(path)
-            if t not in seen_needed:
-                seen_needed.add(t)
-                needed_paths.append(list(path))
-
-    desired_paths_by_ref: dict[str, set[tuple[str, ...]]] = {}
-    unresolved_references: list[dict] = []
-    for ph in placeholders:
-        rid = ph.get("reference_id", "")
-        cpath = ph.get("chapter_path") or []
-        if known_reference_ids is not None:
-            found = {rid, *ph.get("other_reference_ids", ())} & known_reference_ids
-            if len(found) != 1:
-                row = {"reference_id": rid, "title": ph.get("title", ""),
-                       "chapter_path": list(cpath), "candidates": sorted(found)}
-                if row not in unresolved_references:
-                    unresolved_references.append(row)
-                continue
-            rid = found.pop()
-        if not rid or not cpath:
-            continue
-        t = tuple(cpath)
-        if t not in seen_needed:
-            seen_needed.add(t)
-            needed_paths.append(list(cpath))
-        desired_paths_by_ref.setdefault(rid, set()).add(t)
-
-    categories_to_create = [p for p in needed_paths if tuple(p) not in existing_categories_by_path]
-    managed_cat_ids = {
-        existing_categories_by_path[t]
-        for t in seen_needed
-        if t in existing_categories_by_path
-    }
-
-    # A removal needs proof that the title is no longer cited in the chapter. One overlooked citation defeats it.
-    removals_withheld = bool(unresolved_references or extracted.get("uncovered_citations")
-                             or extracted.get("ignored_notes", {}).get("ambiguous"))
-
-    assignments_diff: list[dict] = []
-    all_ref_ids = sorted(set(desired_paths_by_ref.keys()) | set(current_ref_category_ids.keys()))
-    for rid in all_ref_ids:
-        current_ids = list(current_ref_category_ids.get(rid, []))
-        current_set = set(current_ids)
-        desired_paths = desired_paths_by_ref.get(rid, set())
-        desired_existing_ids = {
-            existing_categories_by_path[t]
-            for t in desired_paths
-            if t in existing_categories_by_path
-        }
-        desired_missing_paths = [
-            list(t) for t in sorted(desired_paths) if t not in existing_categories_by_path
-        ]
-        to_add = sorted(desired_existing_ids - current_set)
-        to_remove = [] if removals_withheld else sorted((current_set & managed_cat_ids) - desired_existing_ids)
-        if to_add or to_remove or desired_missing_paths:
-            # Keep unmanaged categories intact; update only managed outline categories
-            target_ids = [cid for cid in current_ids if cid not in to_remove]
-            for cid in to_add:
-                if cid not in target_ids:
-                    target_ids.append(cid)
-            assignments_diff.append({
-                "reference_id": rid,
-                "expected_category_ids": current_ids,
-                "target_category_ids": target_ids,
-                "add_category_ids": to_add,
-                "remove_category_ids": to_remove,
-                "pending_new_category_paths": desired_missing_paths,
-            })
-
-    return {
-        "categories_to_create_count": len(categories_to_create),
-        "categories_to_create": categories_to_create,
-        "assignments_diff_count": len(assignments_diff),
-        "assignments_diff": assignments_diff,
-        "removals_withheld": removals_withheld,
-        "unresolved_references": unresolved_references,
     }

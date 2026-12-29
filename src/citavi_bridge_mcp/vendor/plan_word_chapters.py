@@ -350,6 +350,22 @@ def plan_chapters(word, snapshot, profile):
     return plan_chapters_bytes(word_bytes, snapshot_bytes, profile)
 
 
+def binding_issue(bindings, connection_id):
+    """Why the Word file does not clearly belong to the project of the snapshot, or ""."""
+    if len(bindings) > 1:
+        return 'Word names more than one project'
+    value = bindings[0] if bindings else ''
+    if not value or not connection_id:
+        return 'Word/project binding could not be verified'
+    if value.startswith('CloudProjectKey='):  # "CloudProjectKey=...; ProjectName=..."
+        keys = [part.strip().removeprefix('CloudProjectKey=').strip() for part in value.split(';')
+                if part.strip().startswith('CloudProjectKey=')]
+        same = keys == [connection_id]  # A cloud key is compared exactly.
+    else:
+        same = PureWindowsPath(value) == PureWindowsPath(connection_id)
+    return '' if same else 'Word is linked to a different project than the snapshot'
+
+
 def plan_chapters_bytes(word_bytes, snapshot_bytes, profile):
     project = safe_xml(snapshot_bytes)
     if project.tag != 'CitaviExchangeData' or project.find('References') is None:
@@ -379,15 +395,16 @@ def plan_chapters_bytes(word_bytes, snapshot_bytes, profile):
     rows, headings, issues = [], [], []
     anchors = {'footnote': collections.defaultdict(set), 'endnote': collections.defaultdict(set)}
     with zipfile.ZipFile(io.BytesIO(word_bytes)) as z:
-        properties = {}
+        bindings = []
         if 'docProps/custom.xml' in z.namelist():
-            properties = {n.get('name'):''.join(n.itertext()) for n in safe_xml(z.read('docProps/custom.xml'))}
-        word_project_path = properties.get('CitaviDocumentProperty_8', '')
-        snapshot_project_path = project.get('ConnectionIdentifier', '')
-        if not word_project_path or not snapshot_project_path:
-            issues.append('Word/project binding could not be verified')
-        elif PureWindowsPath(word_project_path) != PureWindowsPath(snapshot_project_path):
-            issues.append('Word is linked to a different project than the snapshot')
+            bindings = [''.join(n.itertext()) for n in safe_xml(z.read('docProps/custom.xml'))
+                        if n.get('name') == 'CitaviDocumentProperty_8']
+        word_project_path = bindings[0] if bindings else ''
+        if word_project_path.startswith('CloudProjectKey='):
+            word_project_path = word_project_path.removeprefix('CloudProjectKey=').split(';', 1)[0].strip()
+        issue = binding_issue(bindings, project.get('ConnectionIdentifier', ''))
+        if issue:
+            issues.append(issue)
         doc = safe_xml(z.read('word/document.xml'))
         styles = safe_xml(z.read('word/styles.xml'))
         styles_by_id = {s.get(W+'styleId'):s for s in styles}

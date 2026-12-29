@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import re
 import uuid
+import xml.etree.ElementTree as ET
 import zipfile
 import io
 
@@ -15,6 +16,8 @@ from .client import FileClient
 from .execution import Execution, current_execution
 from .hints import hint_for_code
 from .index import build_index_from_snapshot, missing_index
+from .write_proposals import (build_assign_categories_batch_proposal, build_create_categories_proposal,
+                              build_undo_proposal)
 from .safety import BridgeError, confined, format_error_envelope, publish_new, read_bytes, strict_json, xml
 
 
@@ -259,8 +262,14 @@ class Tools:
     def _require_word_project(self, props) -> None:
         """docProps/custom.xml must name this project exactly once."""
         bindings = ["".join(n.itertext()) for n in props if n.get("name") == "CitaviDocumentProperty_8"]
-        if len(bindings) != 1 or not self.config.same_snapshot_project(bindings[0]):
-            raise BridgeError("word-project-binding-mismatch")
+        found = self.config.word_project(bindings[0]) if len(bindings) == 1 else ""
+        if len(bindings) != 1 or not self.config.same_snapshot_project(found):
+            expected = self.config.project_path
+            if self.config.project_type == "DesktopCloud":
+                expected = expected.removeprefix("cloud:")
+            # Both values come from the person's own file and configuration. A foreign file's value is only shown.
+            raise BridgeError("word-project-binding-mismatch", found_project=found[:200], expected_project=expected,
+                              found_bindings=len(bindings))
 
     def plan_word_chapters(self, word_path: str, profile_path: str, snapshot_path: str | None = None):
         from .vendor.plan_word_chapters import plan_chapters_bytes
@@ -862,6 +871,7 @@ class Tools:
             max_level=max_level,
             only_with_suffix_or_prefix=only_with_suffix_or_prefix,
         )
+        del extracted["titles_by_path"], extracted["headings_without_contents_line"]
         filtered = [p for p in extracted["placeholders"]
                     if (not reference_id or p["reference_id"].casefold() == reference_id.casefold())
                     and (not (footnotes_only or footnote_id or footnote_number is not None)
@@ -876,10 +886,42 @@ class Tools:
             "data": extracted,
         }
 
-    def plan_chapter_category_diff(self, word_path: str, *, max_level: int = 3):
-        from .vendor.plan_word_chapters import plain_text
-        from .word_placeholders import compute_chapter_category_diff, extract_word_placeholders_bytes
+    def chapter_store(self):
+        from .chapter_sync import Store
 
+        if self.index is None:
+            raise BridgeError("index-not-built")
+        # Bound to the project: after setup_rebind the notes of the old one are not used.
+        bound = hashlib.sha256(self.config.project_path.encode("utf-8")).hexdigest()[:16]
+        return Store(self.index.db_path.parent / "chapter-sync" / bound)
+
+    def chapter_inputs(self) -> tuple[dict, list, dict]:
+        """Titles from the index and the live category tree, the two things the chapter sync compares with."""
+        # Without the index every title would look unassigned.
+        if self.index is None:
+            raise BridgeError("index-not-built")
+        with self.index._connect() as conn:
+            meta = self.index._read_meta(conn)  # Enforce project binding (fail closed!)
+            rows = conn.execute("SELECT id, title, parent_id, relations_json FROM references_tbl").fetchall()
+        references = {
+            r["id"]: {"title": r["title"], "parent_id": (r["parent_id"] or "").strip(), "category_ids": [
+                str(c) for c in (json.loads(r["relations_json"]) if r["relations_json"] else {}).get("category_ids") or []]}
+            for r in rows
+        }
+        answer = self.list_categories_tree_live()
+        if answer.get("control", {}).get("outcome", "success") != "success":
+            raise BridgeError(answer["control"].get("code", "category-tree-unavailable"))
+        return references, answer.get("data", {}).get("categories") or [], meta
+
+    def plan_chapter_category_diff(self, word_path: str, *, max_level: int = 3, numbered: bool = False,
+                                   uncited_category: str | None = None):
+        from .chapter_sync import build_plan, examples
+        from .word_placeholders import extract_word_placeholders_bytes
+
+        if uncited_category is not None:
+            uncited_category = uncited_category.strip()
+            if not uncited_category or len(uncited_category) > 250 or not uncited_category.isprintable():
+                raise BridgeError("invalid-category-name")
         word_bytes = self._input(word_path, ".docx", 128 * 1024 * 1024)
         try:
             with zipfile.ZipFile(io.BytesIO(word_bytes)) as archive:
@@ -892,61 +934,205 @@ class Tools:
         except Exception as exc:
             raise BridgeError("invalid-word-archive") from exc
         self._require_word_project(properties)
-        extracted = extract_word_placeholders_bytes(word_bytes, max_level=max_level)
+        extracted = extract_word_placeholders_bytes(word_bytes, max_level=max_level, numbered=numbered)
 
-        # Without the index every title would look unassigned. Its age is reported like in bridge_status.
-        if self.index is None:
-            raise BridgeError("index-not-built")
-        with self.index._connect() as conn:
-            meta = self.index._read_meta(conn)  # Enforce project binding (fail closed!)
-            rows = conn.execute("SELECT id, relations_json FROM references_tbl").fetchall()
+        store = self.chapter_store()
+        references, tree, meta = self.chapter_inputs()
+        plan = build_plan(extracted, tree, references, store.state(), uncited_category)
+        plan.update(max_level=max_level, numbered=numbered, uncited_category=uncited_category,
+                    word_sha256=hashlib.sha256(word_bytes).hexdigest())
+        plan_id = store.save_plan(plan)
         index_age = {k: v for k, v in self.index.freshness_control(meta).items() if k.startswith("index_")}
-        known_ids = {r["id"] for r in rows}
-        current_ref_cats: dict[str, list[str]] = {}
-        for r in rows:
-            rels = json.loads(r["relations_json"]) if r["relations_json"] else {}
-            cids = rels.get("category_ids") or []
-            if cids:
-                current_ref_cats[r["id"]] = [str(c) for c in cids]
-
-        cat_res = self.list_categories_tree_live()
-        existing_by_path: dict[tuple[str, ...], str] = {}
-        spelling: dict[tuple[str, ...], tuple[str, ...]] = {}
-
-        def _walk_tree(nodes: list[dict], prefix: tuple[str, ...]) -> None:
-            for node in nodes:
-                name = (node.get("name") or "").strip()
-                cid = (node.get("id") or "").strip()
-                if name and cid:
-                    path = (*prefix, name)
-                    existing_by_path[path] = cid
-                    plain = tuple(map(plain_text, path))
-                    if plain not in spelling or path == plain:
-                        spelling[plain] = path
-                    _walk_tree(node.get("children") or [], path)
-
-        _walk_tree(cat_res.get("data", {}).get("categories") or [], ())
-
-        def _as_in_citavi(path: list[str]) -> list[str]:
-            """Take over the spelling of existing categories, or a new chapter would get a second parent."""
-            known = next((n for n in range(len(path), 0, -1) if tuple(path[:n]) in spelling), 0)
-            return [*spelling.get(tuple(path[:known]), ()), *path[known:]]
-
-        extracted["outline_paths"] = [_as_in_citavi(path) for path in extracted["outline_paths"]]
-        for placeholder in extracted["placeholders"]:
-            placeholder["chapter_path"] = _as_in_citavi(placeholder["chapter_path"])
-
-        diff = compute_chapter_category_diff(extracted, existing_by_path, current_ref_cats, known_ids)
         return {
-            "control": self._control(local_artifact_created=False, **index_age),
+            "control": self._control(local_artifact_created=True, **index_age),
             "data": {
-                "max_level": max_level,
-                "outline_paths": extracted["outline_paths"],
-                "placeholder_count": extracted["placeholder_count"],
-                "uncovered_citations": extracted["uncovered_citations"],
-                **diff,
+                "plan_id": plan_id,
+                "summary": plan["summary"],
+                "examples": examples(plan, references),
+                "removals_withheld": plan["removals_withheld"],
+                "uncovered_citations": plan["uncovered_citations"][:20],
+                "unresolved_references": plan["unresolved_references"][:20],
+                "apply": {"operation": "apply_chapter_plan", "arguments": {"plan_id": plan_id}},
             },
         }
+
+    def chapter_next_step(self, plan_id: str, direction: str = "apply"):
+        """The next write plan of a chapter sync, computed from the live state so that an interrupted run continues."""
+        from . import chapter_sync as sync
+
+        store = self.chapter_store()
+        plan = store.plan(plan_id)
+        progress = store.progress(plan_id)
+        if direction == "undo" and not progress:
+            raise BridgeError("chapter-plan-not-applied")
+        if progress is None:
+            progress = {"state_before": store.state(), "steps": [], "pending": None, "undone": False}
+            state = store.state() or sync.empty_state()
+            adopted = plan["adopted"]
+            for cid, title in adopted["categories"].items():
+                state["categories"].setdefault(cid, {"title": title})
+            for rid, ids in adopted["assignments"].items():
+                state["assignments"][rid] = sorted({*state["assignments"].get(rid, []), *ids})
+            store.save_state(state)
+            store.save_progress(plan_id, progress)
+        if progress["undone"]:
+            raise BridgeError("chapter-plan-undone")
+
+        references, tree, _ = self.chapter_inputs()
+        categories = sync.flatten(tree)
+        current = {rid: row["category_ids"] for rid, row in references.items()}
+        self._chapter_settle(store, plan, progress, categories, current)
+
+        if direction == "undo":
+            if not progress["steps"]:
+                store.save_state(progress["state_before"])
+                progress["undone"] = True
+                store.save_progress(plan_id, progress)
+                return self._chapter_answer({"done": True})
+            step = progress["steps"][-1]
+            if step["kind"] == "rename":
+                xml_text = self._rename_proposal([{"id": r["id"], "expected_name": r["new_name"],
+                                                   "new_name": r["expected_name"]} for r in step["rows"]])
+            elif step["kind"] == "assign":
+                xml_text = self._assign_proposal([{"reference_id": r["reference_id"], "expected_ids": r["target_ids"],
+                                                   "target_ids": r["expected_ids"]} for r in step["rows"]])
+            elif step.get("undo"):
+                xml_text = build_undo_proposal(step["undo"]["undo_operation"], step["undo"]["undo_request_id"],
+                                               original_session_token=step["undo"].get("original_session_token", ""))
+            else:
+                raise BridgeError("chapter-undo-incomplete", categories=step["ids"][:20])
+            progress.update(pending=step, direction="undo")
+            store.save_progress(plan_id, progress)
+            return self._chapter_answer({"done": False, "kind": step["kind"], "proposal_xml": xml_text,
+                                         "remaining_steps": len(progress["steps"])})
+
+        renames = []
+        for row in plan["renames"]:
+            name = categories.get(row["id"], {}).get("name")
+            if name == row["expected_name"]:
+                renames.append(row)
+            elif name != row["new_name"]:
+                raise BridgeError("chapter-plan-outdated")
+        batches = [] if renames else sync.create_batches(plan["creates"], categories)
+        rows = [] if renames or batches else sync.pending_assignments(plan, categories, current)
+        if renames:
+            step = {"kind": "rename", "rows": sync.rename_batches(renames, categories)[0]}
+            xml_text = self._rename_proposal(step["rows"])
+        elif batches:
+            step = {"kind": "create", "paths": batches[0], "before_ids": sorted(categories)}
+            xml_text = build_create_categories_proposal(batches[0])
+        elif rows:
+            step = {"kind": "assign", "rows": rows[:sync.TITLES_PER_PLAN]}
+            xml_text = self._assign_proposal(step["rows"])
+        else:
+            return self._chapter_answer({"done": True, "steps": len(progress["steps"])})
+        progress.update(pending=step, direction="apply")
+        store.save_progress(plan_id, progress)
+        return self._chapter_answer({"done": False, "kind": step["kind"], "proposal_xml": xml_text,
+                                     "titles_left": len(rows), "renames_left": len(renames),
+                                     "create_packages_left": len(batches)})
+
+    def chapter_step_done(self, plan_id: str, direction: str = "apply", undo: dict | None = None):
+        """Citavi carried the pending step out."""
+        from . import chapter_sync as sync
+
+        store = self.chapter_store()
+        plan = store.plan(plan_id)
+        progress = store.progress(plan_id)
+        step = progress and progress.get("pending")
+        if step:
+            tree = self.list_categories_tree_live()["data"]["categories"] if step["kind"] == "create" else []
+            self._chapter_record(store, plan, progress, sync.flatten(tree), direction, undo)
+        return self._chapter_answer({"recorded": bool(step), "steps": len(progress["steps"]) if progress else 0})
+
+    def chapter_step_unsaved(self, plan_id: str, undo: dict | None = None):
+        """Applied but not saved: nothing is noted as done yet, only how to take it back."""
+        store = self.chapter_store()
+        progress = store.progress(plan_id)
+        if progress and progress.get("pending") and progress.get("direction") == "apply" and undo:
+            progress["pending"]["undo_facts"] = undo
+            store.save_progress(plan_id, progress)
+        return self._chapter_answer({})
+
+    def chapter_save_pending(self):
+        return self._chapter_answer({"pending": bool(self.bridge_status()["control"].get("save_pending"))})
+
+    def _chapter_settle(self, store, plan, progress, categories, current) -> None:
+        """A step whose answer was lost: recorded if Citavi shows it, otherwise forgotten and computed again."""
+        step = progress.get("pending")
+        if not step:
+            return
+        from .chapter_sync import find_path
+
+        reverse = progress.get("direction") == "undo"
+        if step["kind"] == "rename":
+            name = "expected_name" if reverse else "new_name"
+            done = all(categories.get(r["id"], {}).get("name") == r[name] for r in step["rows"])
+        elif step["kind"] == "assign":
+            ids = "expected_ids" if reverse else "target_ids"
+            done = all(sorted(current.get(r["reference_id"], [])) == sorted(r[ids]) for r in step["rows"])
+        elif reverse:
+            done = not any(cid in categories for cid in step["ids"])
+        else:
+            done = all(find_path(categories, path) for path in step["paths"])
+        if done:
+            self._chapter_record(store, plan, progress, categories, "undo" if reverse else "apply", None)
+        else:
+            progress["pending"] = None
+
+    def _chapter_record(self, store, plan, progress, categories, direction, undo) -> None:
+        from . import chapter_sync as sync
+
+        step, progress["pending"] = progress["pending"], None
+        state = store.state() or sync.empty_state()
+        reverse = direction == "undo"
+        if step["kind"] == "create":
+            if reverse:
+                for cid in step["ids"]:
+                    state["categories"].pop(cid, None)
+            else:
+                step["ids"] = sorted(set(categories) - set(step.pop("before_ids")))
+                kept = step.pop("undo_facts", None)
+                step["undo"] = (undo or kept or {}).get("arguments")
+                for cid in step["ids"]:
+                    path = json.dumps(sync.path_of(categories, cid), ensure_ascii=False)
+                    state["categories"][cid] = {"title": plan["headings"].get(path, categories[cid]["name"])}
+        elif step["kind"] == "assign":
+            for row in step["rows"]:
+                before, after = set(row["expected_ids"]), set(row["target_ids"])
+                added, removed = after - before, before - after
+                if reverse:
+                    added, removed = removed, added
+                owned = (set(state["assignments"].get(row["reference_id"], [])) | added) - removed
+                if owned:
+                    state["assignments"][row["reference_id"]] = sorted(owned)
+                else:
+                    state["assignments"].pop(row["reference_id"], None)
+        if reverse:
+            progress["steps"].pop()
+        else:
+            progress["steps"].append(step)
+        store.save_state(state)
+        store.save_progress(plan["plan_id"], progress)
+
+    def _chapter_answer(self, data: dict) -> dict:
+        return {"control": self._control(), "data": data}
+
+    @staticmethod
+    def _rename_proposal(rows: list[dict]) -> str:
+        proposal = ET.Element("proposal", operation="rename-categories")
+        for row in rows:
+            ET.SubElement(proposal, "rename", id=row["id"], expectedName=row["expected_name"], newName=row["new_name"], anywhere="true")
+        return ET.tostring(proposal, encoding="unicode")
+
+    @staticmethod
+    def _assign_proposal(rows: list[dict]) -> str:
+        proposal = ET.fromstring(build_assign_categories_batch_proposal(rows))
+        for assignment in proposal.findall("assignment"):
+            # The bridge empties a title only when the order says so.
+            if not assignment.get("targetIds"):
+                assignment.set("allowClear", "true")
+        return ET.tostring(proposal, encoding="unicode")
 
 
 def _named_scalar(field_name: str, node, context) -> dict:
@@ -984,6 +1170,8 @@ ALLOWED_LIVE_TOOLS = frozenset({
     "plan_word_chapters",
     "list_word_placeholders",
     "plan_chapter_category_diff",
+    "chapter_next_step",
+    "chapter_step_done", "chapter_step_unsaved", "chapter_save_pending",
     "sync_index",
     "list_categories_tree_live",
     "list_knowledge_items",

@@ -712,7 +712,15 @@ class ChapterDiffCase(TempDirCase):
         return path
 
     def diff(self, body, project_id=None, tool="plan_chapter_category_diff", **parts):
-        return getattr(self.tools, tool)(str(self.word(body, project_id, **parts)))["data"]
+        data = getattr(self.tools, tool)(str(self.word(body, project_id, **parts)))["data"]
+        if tool != "plan_chapter_category_diff":
+            return data
+        # The answer only summarises. The full plan is the file the tool wrote.
+        plan = self.tools.chapter_store().plan(data["plan_id"])
+        return {**data, "uncovered_citations": plan["uncovered_citations"],
+                "unresolved_references": plan["unresolved_references"], "categories_to_create": plan["creates"],
+                "assignments_diff": [{"reference_id": rid, "add": row["add"], "remove_category_ids": row["remove"]}
+                                     for rid, row in plan["assignments"].items()]}
 
     def removed(self, result):
         return {row["reference_id"]: row["remove_category_ids"] for row in result["assignments_diff"] if row["remove_category_ids"]}
@@ -720,6 +728,8 @@ class ChapterDiffCase(TempDirCase):
 
 class N11CitationInTextBox(ChapterDiffCase):
     def test_overlooked_citations_never_lead_to_a_removal(self):
+        # Only assignments the chapter sync made itself can be removed at all.
+        self.tools.chapter_store().save_state({"categories": {}, "assignments": {self.B: [self.CAT_B]}})
         cited = "<w:p>" + self.field(self.B) + "</w:p>"
         box = "<w:p><w:r><w:pict><w:txbxContent>%s</w:txbxContent></w:pict></w:r></w:p>"
         start = self.heading("Alpha") + "<w:p>" + self.field(self.A) + "</w:p>" + self.heading("Beta")
@@ -825,7 +835,7 @@ class N24HeadingText(ChapterDiffCase):
                 self.assertEqual(self.diff(body, tool="list_word_placeholders")["outline_paths"], [[expected]])
                 plan = plan_chapters_bytes(self.word(body).read_bytes(), self.snapshot, {"heading_styles": ["Heading1"]})
                 self.assertEqual(plan["categories"], [[expected]])
-                below = self.heading("Neu", '<w:outlineLvl w:val="1"/>')
+                below = self.heading("Neu", '<w:outlineLvl w:val="1"/>') + "<w:p>" + self.field(self.A) + "</w:p>"
                 self.assertEqual(self.diff(body + below)["categories_to_create"], [[category, "Neu"]])
 
 

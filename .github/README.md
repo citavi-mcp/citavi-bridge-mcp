@@ -20,7 +20,7 @@
   <a href="#hilfe-und-fehlermeldungen">Hilfe</a>
 </p>
 
-**[Version 1.3.1](https://github.com/citavi-mcp/citavi-bridge-mcp/releases/tag/v1.3.1) · Citavi 7.5 für Windows · [Neu in dieser Version](../docs/HISTORIE.md#neu-in-131)**
+**[Version 1.4.0](https://github.com/citavi-mcp/citavi-bridge-mcp/releases/tag/v1.4.0) · Citavi 7.5 für Windows · [Neu in dieser Version](../docs/HISTORIE.md#neu-in-131)**
 
 ## Empfohlen für Citavi 7.5 unter Windows
 
@@ -77,9 +77,9 @@ Beginne mit der Leseverbindung. Sage der KI, welche Informationen sie anzeigen d
 
 ## Mit welcher Citavi-Version wurde die Brücke getestet?
 
-Citavi Bridge **1.3.1** wurde mit **Citavi 7.5.0.3 für Windows** entwickelt. Die automatisierten Tests für die lokalen Modi verwenden die Programmierschnittstelle (SDK) dieser Version und eigens erstellte Testdaten. Für andere Citavi-Versionen ist die Kompatibilität nicht bestätigt.
+Citavi Bridge **1.4.0** wurde mit **Citavi 7.5.0.3 für Windows** entwickelt. Die automatisierten Tests für die lokalen Modi verwenden die Programmierschnittstelle (SDK) dieser Version und eigens erstellte Testdaten. Für andere Citavi-Versionen ist die Kompatibilität nicht bestätigt.
 
-Version **1.3.1** ist mit automatischen Tests geprüft und in Citavi 7.5.0.3 mit einem echten Cloud-Projekt im Einsatz erprobt: verbinden, lesen, PDF-Text lesen, sichern sowie Titel, Personen, Reihen und Zeitschriften ändern und speichern. Dort noch nicht erprobt: Änderungen zurücknehmen, PDF anhängen, lokale Projekte, Start über das Makro, der Testmodus und die Nachfrage bei geänderter Python-Umgebung.
+Die Neuerungen von 1.4.0 sind mit automatischen Tests geprüft, aber noch nicht in einem laufenden Citavi. Version 1.3.1 ist in Citavi 7.5.0.3 mit einem echten Cloud-Projekt im Einsatz erprobt: verbinden, lesen, PDF-Text lesen, sichern sowie Titel, Personen, Reihen und Zeitschriften ändern und speichern. Dort noch nicht erprobt: Änderungen zurücknehmen, PDF anhängen, lokale Projekte, Start über das Makro, der Testmodus und die Nachfrage bei geänderter Python-Umgebung.
 
 **Lokaler Schreibmodus (experimentell)** · Verwende `LocalWrites` nur mit einer Kopie deines Projekts. Im Test für 1.3.1 wurde das Speichern simuliert. Der Praxistest mit einer lokalen Datei (`.ctv6`) steht noch aus. Er umfasst das Speichern, Schliessen, erneute Öffnen und Rückgängigmachen einer Änderung in Citavi.
 

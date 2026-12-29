@@ -8,9 +8,9 @@ import re
 from .safety import BridgeError, absolute, read_bytes, strict_json
 
 TOKEN = re.compile(r"[a-f0-9]{32}\Z")
-BRIDGE_TAG = "bruecke-10.1-v1.3.1"
+BRIDGE_TAG = "bruecke-10.1-v1.4.0"
 BRIDGE_RELEASE = BRIDGE_TAG.rsplit("-v", 1)[1]
-BRIDGE_COMMIT = "83b28e9f082dcc75dc8ff700e261c86e4f664ed6"
+BRIDGE_COMMIT = "5163b7bae451cde8784fba2539d95beb2759fa50"
 BRIDGE_IMPLEMENTATION_VERSION = "10.1-rc15"
 SUPPORTED_BRIDGE_VERSIONS = ("9.2", "9.3", BRIDGE_IMPLEMENTATION_VERSION)
 
@@ -88,6 +88,15 @@ class Config:
         if self.project_type == "DesktopCloud":
             return value == self.project_path
         return PureWindowsPath(value) == PureWindowsPath(self.project_path)
+
+    def word_project(self, value: str) -> str:
+        """The project named by a Word binding. Citavi writes "CloudProjectKey=...; ProjectName=..." for cloud projects."""
+        if self.project_type == "DesktopCloud" and value.startswith("CloudProjectKey="):
+            keys = [part.strip().removeprefix("CloudProjectKey=").strip() for part in value.split(";")
+                    if part.strip().startswith("CloudProjectKey=")]
+            if len(keys) == 1:  # Two keys name no project.
+                return keys[0]
+        return value
 
     def same_snapshot_project(self, value: str) -> bool:
         if self.project_type == "DesktopCloud":

@@ -80,6 +80,25 @@ CONTROL_HINTS: dict[str, str] = {
 }
 
 EXTENDED_CONTROL_HINTS: dict[str, str] = {
+    "chapter-step-not-saved": (
+        "Ein Schritt ist angewendet, aber nicht gespeichert. Zuerst bridge_status, den Plan mit save_project speichern, "
+        "dann dieselbe plan_id erneut."
+    ),
+    "chapter-plan-not-found": "Diese plan_id gibt es nicht. Rufe plan_chapter_category_diff auf und verwende die plan_id der Antwort.",
+    "chapter-plan-outdated": "Citavi steht nicht mehr so wie beim Planen. Erneut plan_chapter_category_diff aufrufen.",
+    "chapter-plan-undone": "Dieser Plan wurde zurueckgenommen. Fuer einen neuen Lauf erneut plan_chapter_category_diff aufrufen.",
+    "chapter-plan-not-applied": "Dieser Plan wurde nicht angewendet. Es gibt nichts zurueckzunehmen.",
+    "chapter-undo-incomplete": (
+        "Fuer angelegte Kategorien fehlt der Ruecknahmebeleg, weil eine Antwort verloren ging. Sie stehen unter data.categories "
+        "und bleiben bestehen, bis die Person sie in Citavi entfernt."
+    ),
+    "chapter-depth-limit": "Hoechstens sechs Ebenen. Mit kleinerem max_level erneut planen.",
+    "chapter-sync-file-damaged": "Ein Vermerk des Kapitelabgleichs ist beschaedigt. Nichts geaendert. Die Person informieren.",
+    "chapter-plan-does-not-converge": "Der Abgleich kommt nicht zum Ende. Nicht wiederholen, die Person informieren.",
+    "archive-still-running": (
+        "Citavi schreibt noch an der Sicherung, deshalb wurde nichts gesendet. Nicht neu verbinden. "
+        "Spaeter mit bridge_status pruefen."
+    ),
     "index-not-built": (
         "Kein lokaler Snapshot-Index vorhanden. Bitte zuerst bei offenem Citavi-Brueckenfenster "
         "'sync_index' aufrufen (oder einen lokalen Snapshot uebergeben)."

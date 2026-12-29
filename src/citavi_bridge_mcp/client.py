@@ -10,6 +10,7 @@ import time
 import uuid
 import xml.etree.ElementTree as ET
 
+from .archive_wait import require_idle
 from .config import BRIDGE_RELEASE, Config
 from .execution import record
 from .safety import (
@@ -96,6 +97,26 @@ def _require_nonempty_str(value: object, max_len: int, code: str) -> str:
 # The bridge stops these reads itself after 30, 45 and 60 seconds. Waiting longer yields its answer, not an unknown outcome.
 _READ_LIMIT_SECONDS = {"lookup-identifier": 40, "export-attachment": 60, "export-ris": 75}
 
+# The bridge renames a finished reply into place. A reader that hits that moment sees a locked or unreadable file.
+REPLY_REREAD_SECONDS = 3.0
+
+
+def read_reply_xml(path: Path, folder: Path):
+    """Read one published reply. Only the reading is repeated, never the order that produced it."""
+    deadline = None
+    while True:
+        try:
+            return xml(read_bytes(confined(path, (folder,)), 8 * 1024 * 1024))
+        except (OSError, ValueError, BridgeError) as exc:
+            if isinstance(exc, BridgeError) and exc.code != "invalid-utf8-xml":
+                raise
+            if deadline is None:
+                deadline = time.monotonic() + REPLY_REREAD_SECONDS
+            elif time.monotonic() >= deadline:
+                raise
+            time.sleep(0.05)
+
+
 
 class FileClient:
     def __init__(
@@ -140,7 +161,7 @@ class FileClient:
         return m
 
     def _reply(self, path: Path, request_id: str, attempt_id: str, parsed=None):
-        result = parsed if parsed is not None else xml(read_bytes(confined(path, (self.session_dir,)), 8 * 1024 * 1024))
+        result = parsed if parsed is not None else read_reply_xml(path, self.session_dir)
         c = self.config
         if (result.tag != "result" or result.get("requestId") != request_id
                 or result.get("attemptId") != attempt_id or result.get("session") != c.session
@@ -155,6 +176,7 @@ class FileClient:
         self.check_manifest()
         folder = self.session_dir
         lock_path = confined(folder / "client.lock", (folder,), exists=False)
+        require_idle(self.config)
         with ClientLock(lock_path, wait_seconds=self.lock_wait_seconds):
             manifest = self.check_manifest()  # Recheck under the interoperable lock.
             # Older builds share the same protocol version but have no local PDF switch.
@@ -223,7 +245,7 @@ class FileClient:
                         raise BridgeError("duplicate-not-executed", "not-executed-duplicate", **context)
                     if response_path.exists():
                         # A stale response is never accepted as this attempt's success.
-                        candidate = xml(read_bytes(confined(response_path, (folder,)), 8 * 1024 * 1024))
+                        candidate = read_reply_xml(response_path, folder)
                         if candidate.get("attemptId") == attempt_id:
                             result = self._reply(response_path, request_id, attempt_id, candidate)
                             # Validate and use this same parsed immutable input buffer.

@@ -10,10 +10,10 @@ import unittest
 import xml.etree.ElementTree as ET
 import zipfile
 
+from citavi_bridge_mcp.chapter_sync import build_plan
 from citavi_bridge_mcp.index import SnapshotIndex, build_index_from_snapshot
 from citavi_bridge_mcp.safety import BridgeError
 from citavi_bridge_mcp.word_placeholders import (
-    compute_chapter_category_diff,
     extract_word_placeholders_bytes,
 )
 from citavi_bridge_mcp.write_proposals import (
@@ -331,13 +331,10 @@ class TestV060WordAndIndex(unittest.TestCase):
         only_suf = extract_word_placeholders_bytes(docx_bytes, only_with_suffix_or_prefix=True)
         self.assertEqual(only_suf["placeholder_count"], 1)
 
-        diff = compute_chapter_category_diff(
-            res,
-            existing_categories_by_path={("Fuenfter Abschnitt",): CAT1},
-            current_ref_category_ids={REF1: []},
-        )
-        self.assertEqual(diff["categories_to_create"], [["Fuenfter Abschnitt", "Par. 5 Grundlagen"]])
-        self.assertEqual(diff["assignments_diff_count"], 2)
+        references = {p["reference_id"]: {"title": "T", "parent_id": "", "category_ids": []} for p in res["placeholders"]}
+        plan = build_plan(res, [{"id": CAT1, "name": "Fuenfter Abschnitt"}], references, None, None)
+        self.assertEqual(plan["creates"], [["Fuenfter Abschnitt", "Par. 5 Grundlagen"]])
+        self.assertEqual(len(plan["assignments"]), 2)
 
     def test_dissertation_checklist_missing_place_and_import_duplicates(self):
         snap_xml = f"""<?xml version="1.0" encoding="utf-8"?>

@@ -68,7 +68,7 @@ Die Tabellen nennen die technisch erforderlichen Argumente und die optionalen Na
 | `audit_citation_readiness` | Fehlende Pflichtangaben wie bei `check_project` ermitteln. Datum und Jahr des Elternwerks zählen mit. | – | `limit` |
 | `audit_dissertation_checklist` | Bestand anhand der wissenschaftlichen Prüfliste auswerten. | – | – |
 | `list_word_placeholders` | Citavi-Felder nach Titel-ID, Fussnoten-ID oder sichtbarer Nummer filtern. limit 1–500, offset ab 0. Gelöschte Verweise entfallen. ignored_notes zählt Einträge ohne eindeutigen aktiven Verweis. Seitenweise Nummern sind ohne Word-Layout unbekannt. | `word_path` | `max_level`, `only_with_suffix_or_prefix`, `reference_id`, `footnote_id`, `footnote_number`, `footnotes_only`, `limit`, `offset` |
-| `plan_chapter_category_diff` | Word-Gliederung mit vorhandenen Kategorien vergleichen. | `word_path` | `max_level` |
+| `plan_chapter_category_diff` | Kategorien nach der Word-Gliederung planen, anwenden mit make_change. | `word_path` | `max_level`, `numbered`, `uncited_category` |
 | `check_citability` | Übergebenen Textausschnitt heuristisch auf Zitierbarkeit prüfen. | `full_text`, `passage` | – |
 | `get_citation_style` | Aktiven und geladene Zitationsstile abfragen. | – | `limit` |
 | `render_bibliography` | 1–50 Titel als einzelne Literaturangaben mit geladenem Stil prüfen. Zeigt Kursivschrift, Kapitälchen und vom SDK gemeldete Stilfehler. Keine Ausführung eigener Stilmakros. | `reference_ids`, `style_id` | – |

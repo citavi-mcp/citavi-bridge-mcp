@@ -977,6 +977,8 @@ def build_import_record_proposal(
     return _serialize_proposal(prop)
 
 
+CATEGORY_PATHS_PER_PLAN = 500
+
 WRITE_PROPOSAL_SCHEMAS: dict = {
     "editable_fields": sorted(EDITABLE_FIELDS.union(FIELD_LINKS)),
     "import_reference_types": sorted(IMPORT_REFERENCE_TYPES | ATTACHMENT_ONLY_TYPES),
@@ -1095,6 +1097,13 @@ WRITE_PROPOSAL_SCHEMAS: dict = {
         "assign-keywords": {"operation": "assign-keywords", "assignments": [{"reference_id": "<uuid>", "expected_ids": ["<uuid>"], "target_ids": ["<uuid>"]}]},
     },
     "max_field_changes": 50,
+    "limits": {
+        "create-categories": {"new_categories_per_plan": 100, "paths_per_plan": CATEGORY_PATHS_PER_PLAN, "levels_per_path": 6},
+        **{operation: {"references_per_plan": 100, "categories_per_reference" if "categories" in operation
+                       else "ids_per_reference": 50}
+           for operation in ("assign-categories-batch", "assign-groups", "assign-keywords")},
+        "composite-plan": {"steps": 15, "field_values": 50, "new_categories_per_plan": 100},
+    },
     "citation_key": "Eigener Feldplan nur bei aktiviertem CitationKey in Citavi. Die Bruecke aendert keine Einstellungen.",
     "workflow_notes": (
         "1) rebaseline_write_state ohne archive_evidence_path erstellt die .ctv6archive-Sicherung automatisch ueber Citavi, prueft sie und meldet job_id und running. Abschluss über bridge_status unter data.rebaseline_job prüfen. "
@@ -1110,10 +1119,9 @@ WRITE_PROPOSAL_SCHEMAS: dict = {
 
 
 def build_create_categories_proposal(paths: list[list[str]]) -> str:
-    if not isinstance(paths, list) or not (1 <= len(paths) <= 50):
-        raise BridgeError("invalid-category-paths")
+    if not isinstance(paths, list) or not (1 <= len(paths) <= CATEGORY_PATHS_PER_PLAN):
+        raise BridgeError("invalid-category-paths", paths_per_plan=CATEGORY_PATHS_PER_PLAN)
     prop = ET.Element("proposal", operation="create-categories")
-    total_segs = 0
     for path in paths:
         if not isinstance(path, list) or not (1 <= len(path) <= 6):
             raise BridgeError("invalid-category-paths")
@@ -1123,9 +1131,7 @@ def build_create_categories_proposal(paths: list[list[str]]) -> str:
             if not txt:
                 raise BridgeError("invalid-category-name")
             ET.SubElement(p_el, "segment").text = txt
-            total_segs += 1
-    if total_segs > 100:
-        raise BridgeError("too-many-category-actions")
+    # The limit on new categories needs the project tree, so the bridge checks it.
     return _serialize_proposal(prop)
 
 

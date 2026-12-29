@@ -2,7 +2,7 @@
 
 > **Inoffizielle Erweiterung** · Citavi Bridge wird unabhängig von Lumivero entwickelt. Es besteht keine Partnerschaft mit dem Hersteller von Citavi. Eine offizielle Unterstützung oder Empfehlung durch Lumivero liegt nicht vor.
 
-**Citavi Bridge 1.3.1 · Citavi 7.5 für Windows · Juristische Forschung**
+**Citavi Bridge 1.4.0 · Citavi 7.5 für Windows · Juristische Forschung**
 
 «Habe ich beim Basler Kommentar zum ZGB überall Jahr und Auflage eingetragen?» Für eine solche Prüfliste reichen die Literaturangaben. Beginne mit einem unkritischen Beispielprojekt. Die Brücke lässt Änderungen und PDF-Inhalte zunächst gesperrt.
 
@@ -94,7 +94,7 @@ Bei `running` ist der Auftrag gestartet und nennt unter `data.archives_to_prune_
 4. Die einmalige Aktualisierung der Werkzeugliste ist nötig, wenn Claude noch die fünf Einrichtungswerkzeuge anzeigt. Der laufende Einrichtungsprozess kann die vollständigen Werkzeuge erst nach einem Neustart anbieten. Schalte die Erweiterung einmal aus und ein oder starte Claude Desktop neu. Bei normalen Sitzungen entfällt das.
 5. Prüfe `bridge_status` und **Verbunden**. Bei abweichenden Versionen zuerst beide Komponenten abgleichen. Bei einer Sperre kein zweites Apply auslösen. `Diagnose kopieren` liefert nur den technischen Zustand. Prüfe vor dem Weitergeben trotzdem den kopierten Text.
 
-[Werkzeuge](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.3.1/docs/WERKZEUGE.md) · [Freigaben](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.3.1/docs/ZUGRIFF.md)
+[Werkzeuge](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.4.0/docs/WERKZEUGE.md) · [Freigaben](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.4.0/docs/ZUGRIFF.md)
 
 ## Optional im Add-on · In Citavi weiterarbeiten
 

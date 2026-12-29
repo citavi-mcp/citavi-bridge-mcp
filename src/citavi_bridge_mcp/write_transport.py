@@ -25,7 +25,9 @@ import xml.etree.ElementTree as ET
 import xml.parsers.expat as expat
 from xml.sax.saxutils import quoteattr
 
+from . import archive_wait
 from .changes import linked_changes, previous_values, undo_call
+from .client import read_reply_xml
 from .config import BRIDGE_RELEASE, Config
 from .execution import Execution, current_execution, record
 from .hints import hint_for_code
@@ -679,7 +681,7 @@ class PlanWriteTransport:
         return m
 
     def _reply(self, path: Path, request_id: str, attempt_id: str, parsed=None):
-        result = parsed if parsed is not None else xml(read_bytes(confined(path, (self.session_dir,)), 8 * 1024 * 1024))
+        result = parsed if parsed is not None else read_reply_xml(path, self.session_dir)
         c = self.config
         if (
             result.tag != "result"
@@ -713,6 +715,7 @@ class PlanWriteTransport:
         decision_seconds: int = 0,
         plan_operation: str | None = None,
         plan_sdk_save: bool | None = None,
+        on_publish=None,
     ):
         self._require_write_authorized()
         if operation not in WRITE_PROTOCOL_OPERATIONS:
@@ -721,6 +724,7 @@ class PlanWriteTransport:
         effective_timeout = max(float(self.config.timeout_seconds), float(timeout_override)) if timeout_override else float(self.config.timeout_seconds)
         folder = self.session_dir
         lock_path = confined(folder / "client.lock", (folder,), exists=False)
+        archive_wait.require_idle(self.config)
         with ClientLock(lock_path, wait_seconds=self.lock_wait_seconds):
             manifest = self.check_manifest()
             # Plans may contain embedded highlights. Leave comparison and pending saves available.
@@ -797,6 +801,12 @@ class PlanWriteTransport:
                     **context,
                 ) from exc
             record(context, published=True)
+            if on_publish is not None:
+                on_publish(request_id, attempt_id)
+            # A large backup takes many minutes. It is awaited as long as Citavi lives, but the pickup is not.
+            long_wait = operation == "create-archive"
+            pickup = time.monotonic() + envelope_ttl
+            alive_check = time.monotonic() + 5
             deadline = time.monotonic() + effective_timeout
             thinking_time = decision_seconds
             response_path = folder / (request_id + ".response.xml")
@@ -808,7 +818,7 @@ class PlanWriteTransport:
                             raise BridgeError("invalid-duplicate-receipt", "failed-or-unknown")
                         raise BridgeError("duplicate-not-executed", "not-executed-duplicate", **context)
                     if response_path.exists():
-                        candidate = xml(read_bytes(confined(response_path, (folder,)), 8 * 1024 * 1024))
+                        candidate = read_reply_xml(response_path, folder)
                         if candidate.get("attemptId") == attempt_id:
                             result = self._reply(response_path, request_id, attempt_id, candidate)
                             if result.get("ok") != "true":
@@ -891,6 +901,14 @@ class PlanWriteTransport:
                                 )
                             self.check_manifest()
                             return result, context
+                    if long_wait and time.monotonic() >= alive_check:
+                        alive_check = time.monotonic() + 5
+                        if not archive_wait.process_alive(self.config) and not response_path.exists():
+                            raise BridgeError("bridge-process-ended", "failed-or-unknown", **context)
+                        if time.monotonic() >= pickup and cancel_before_claim(
+                                request_path, request_path.with_name(request_path.name + ".cancelled")):
+                            raise BridgeError("request-timeout", "cancelled-before-claim",
+                                              cancelled_before_claim=True, **context)
                     if time.monotonic() >= deadline:
                         target = request_path.with_name(request_path.name + ".cancelled")
                         cancelled = cancel_before_claim(request_path, target)
@@ -1368,6 +1386,7 @@ class PlanWriteTransport:
             "cloud-revision-only",
             "cloud-save-commit-only",
             "exact-after-failed-attempt",
+            "local-cache-only",
         })
         cloud_ok = (
             self.config.project_type != "DesktopCloud"
@@ -1375,7 +1394,7 @@ class PlanWriteTransport:
         )
         if (
             not cloud_ok
-            or (self.config.project_type == "DesktopSQLite" and comp_kind in ("cloud-save-commit-only", "cloud-revision-only"))
+            or (self.config.project_type == "DesktopSQLite" and comp_kind in ("cloud-save-commit-only", "cloud-revision-only", "local-cache-only"))
             or state != "stored-plan-checkpoint-matched"
             or comp_req != "false"
             or perm_blk not in ("true", "false")
@@ -1519,7 +1538,16 @@ class PlanWriteTransport:
         attrs: dict[str, str] = {}
         if self.config.input_roots:
             attrs["targetDirectory"] = str(self.config.input_roots[0])
-        result, context = self._execute_write_op("create-archive", attrs, (), timeout_override=300.0)
+        try:
+            result, context = self._execute_write_op(
+                "create-archive", attrs, (), timeout_override=archive_wait.ARCHIVE_WAIT_SECONDS,
+                on_publish=lambda request, attempt: archive_wait.remember(self.config, request, attempt))
+        except BridgeError as exc:
+            # After a timeout Citavi may still finish. Every other end is final.
+            if exc.code not in ("request-timeout", "archive-still-running"):
+                archive_wait.forget(self.config)
+            raise
+        archive_wait.forget(self.config)
         arch_file = (result.get("file") or "").strip()
         arch_sha = (result.get("sha256") or "").strip().lower()
         snap_file = (result.get("snapshotFile") or "").strip()
@@ -1539,7 +1567,34 @@ class PlanWriteTransport:
             },
         }
 
-    def _resume_archive(self, candidate):
+    def _adopt_pending_archive(self, progress):
+        """A backup whose reply came too late. It is used only if the project still stands where it was saved."""
+        record = archive_wait.pending(self.config)
+        if record and record["state"] == "running":
+            progress("waiting-for-running-archive")
+            while record and record["state"] == "running":
+                time.sleep(0.2)
+                record = archive_wait.pending(self.config)
+        if not record:
+            return None
+        info = None
+        if record["state"] == "ready":
+            progress("checking-late-archive")
+            try:
+                reply = self._reply(self.session_dir / (record["request_id"] + ".response.xml"),
+                                    record["request_id"], record["attempt_id"])
+                if reply.get("ok") == "true":
+                    checked = self.verify_archive_evidence(
+                        reply.get("file", ""), snapshot_or_plan_path=reply.get("snapshotFile", ""))["data"]
+                    if checked["archive_sha256"] == (reply.get("sha256") or "").lower():
+                        info = self._resume_archive(checked, max_age=24 * 3600)
+            except BridgeError as exc:
+                if exc.code in ("pdf-read-disabled", "write-checkbox-disabled", "archive-still-running"):
+                    raise
+        archive_wait.forget(self.config)
+        return info
+
+    def _resume_archive(self, candidate, max_age: int = 300):
         """A progress file is never evidence. Recheck both SDK consent and the full archive."""
         from .client import FileClient
 
@@ -1549,7 +1604,7 @@ class PlanWriteTransport:
             raw = self._read_confined_input(candidate["evidence_path"], ".xml", 1024 * 1024)
             proof = xml(validate_archive_evidence(raw, self.config, now=self._now()))
             age = (self._now() - _parse_utc_timestamp(proof.attrib["archiveCreatedUtc"])).total_seconds()
-            if not 0 <= age <= 300 or proof.get("archiveSha256") != candidate["archive_sha256"]:
+            if not 0 <= age <= max_age or proof.get("archiveSha256") != candidate["archive_sha256"]:
                 return None
         except (KeyError, ValueError, TypeError, OSError, BridgeError):
             return None
@@ -1569,7 +1624,7 @@ class PlanWriteTransport:
         info = self.verify_archive_evidence(proof.attrib["archivePath"], snapshot_or_plan_path=str(path))["data"]
         if (info["archive_sha256"] != proof.get("archiveSha256")
                 or info["snapshot_sha256"] != proof.get("snapshotSha256")
-                or not 0 <= (self._now() - _parse_utc_timestamp(info["archive_created_utc"])).total_seconds() <= 300):
+                or not 0 <= (self._now() - _parse_utc_timestamp(info["archive_created_utc"])).total_seconds() <= max_age):
             raise BridgeError("archive-evidence-stale", "rejected-before-mutation")
         return info
 
@@ -1595,6 +1650,8 @@ class PlanWriteTransport:
         if not resolved_evidence_path and _candidate:
             progress("checking-previous-archive")
             resumed = self._resume_archive(_candidate)
+        if not resolved_evidence_path and not resumed:
+            resumed = self._adopt_pending_archive(progress)
         if resumed:
             created_archive_path = resumed["archive_path"]
             resolved_evidence_path = resumed["evidence_path"]
@@ -1655,6 +1712,7 @@ class PlanWriteTransport:
         )
         pruned_names = [Path(p).name for p in pruned]
         cb_reset = result.get("checkboxAutoReset", "true") == "true"
+        archive_wait.forget(self.config)  # A late backup from before has no use any more.
         return {
             "control": self._control(
                 context,

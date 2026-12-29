@@ -62,7 +62,7 @@ from .write_proposals import (
     parse_bibtex_entries,
     parse_csl_json_entries,
 )
-from . import rebaseline
+from . import archive_wait, rebaseline
 from .write_transport import ALLOWED_WRITE_MODES, PlanWriteTransport, invoke_write
 
 # Use the proposal builder's keyword parameters for both introspection and preflight.
@@ -128,6 +128,8 @@ _TOOL_ARG_SPECS: dict[str, dict[str, tuple[str, bool]]] = {
     "plan_chapter_category_diff": {
         "word_path": ("str", True),
         "max_level": ("int", False),
+        "numbered": ("bool", False),
+        "uncited_category": ("str|none", False),
     },
     # index management
     "sync_index": {"snapshot_path": ("str|none", False)},
@@ -941,13 +943,18 @@ def create_server(
             cur_w_auth, cur_w_mode = _current_write_state()
             if getattr(tools, "index", None) is None and resolved_index_path is not None and callable(resolved_index_matcher):
                 tools.index = _get_index()
-            job = None
+            job = backup = None
             if tool_name == "bridge_status" and cur_w_auth and isinstance(tools, Tools):
                 try:
                     job = rebaseline.status(tools.config, job_audit)
                 except (BridgeError, OSError, ValueError):
                     return _format_bridge_error(BridgeError("invalid-rebaseline-job"))
-                if job and job["state"] == "running":
+                record = archive_wait.pending(tools.config)
+                if record and record["state"] != "lost":
+                    backup = {"state": record["state"], "elapsed_seconds": record["elapsed_seconds"]}
+                    if record["state"] == "running":
+                        backup["phase"] = "creating-archive"
+                if (job and job["state"] == "running") or (backup and backup["state"] == "running"):
                     # The native archive operation owns client.lock. Polling must not
                     # queue a Citavi status request behind a multi-minute backup.
                     index = (_get_index() if resolved_index_path is not None and callable(resolved_index_matcher)
@@ -955,11 +962,16 @@ def create_server(
                     index_info = index.index_status() if index is not None else missing_index()
                     return {"control": {**index_info, "outcome": "success", "session": tools.config.session,
                                         "adapter_read_only": False, "write_mode": cur_w_mode,
-                                        "remoteVerified": False, "live_status_pending": True},
-                            "data": {"rebaseline_job": job}}
+                                        "remoteVerified": False, "live_status_pending": True,
+                                        **({"archive_state": backup["state"]} if backup else {})},
+                            "data": {**({"rebaseline_job": job} if job else {}),
+                                     **({"archive": backup} if backup else {})}}
             payload = invoke(tools, tool_name, **arguments)
             if job:
                 payload.setdefault("data", {})["rebaseline_job"] = job
+            if backup:
+                payload.setdefault("data", {})["archive"] = backup
+                payload["control"]["archive_state"] = backup["state"]
             payload["control"]["adapter_read_only"] = not cur_w_auth
             if cur_w_auth:
                 payload["control"]["write_mode"] = cur_w_mode
@@ -1156,12 +1168,18 @@ def create_server(
         payload = await asyncio.to_thread(_serialized_invoke, tool_name, arguments)
         ctrl = payload["control"]
         if tool_name == "bridge_status":
-            if ctrl.get("live_status_pending"):
+            if ctrl.get("archive_state") == "running":
+                ctrl.update(write_ready=False, next_step="Die Sicherung läuft noch in Citavi und kann bis zu 20 Minuten dauern. "
+                            "Nicht neu verbinden und nichts wiederholen, später bridge_status erneut aufrufen.")
+            elif ctrl.get("live_status_pending"):
                 ctrl.update(write_ready=False, next_step="Neuabgleich läuft. Fragt das Brückenfenster nach, antwortet die Person dort. Warte auf den Abschluss unter data.rebaseline_job in bridge_status.")
             elif ctrl.get("outcome") != "success" or ctrl.get("adapter_read_only", True):
                 ctrl.update(write_guidance(ctrl, True))
             else:
                 ctrl.update(write_guidance(ctrl, False, missing=ctrl.get("safety_missing", True)))
+            if ctrl.get("archive_state") == "ready" and not ctrl.get("live_status_pending"):
+                ctrl.update(write_ready=False, next_step="Eine verspätete Sicherung ist fertig. rebaseline_write_state ohne "
+                            "archive_evidence_path prüft und übernimmt sie.")
             if toolsets_warning:
                 ctrl["toolsets_warning"] = toolsets_warning
         payload["control"]["adapter_code"] = code if include_module_hashes else code_compact
@@ -1530,12 +1548,16 @@ def create_server(
         async def plan_chapter_category_diff(
             word_path: StrictStr,
             max_level: StrictInt = 3,
+            numbered: StrictBool = False,
+            uncited_category: StrictStr | None = None,
         ) -> CallToolResult:
-            """Vergleicht die Gliederung einer lokalen DOCX (auch ausserhalb von Inputs, mit Fussnoten) mit den Citavi-Kategorien und nennt fehlende Kategorien und Zuordnungen. Die Datei muss zum verbundenen Projekt gehören. uncovered_citations nennt nicht ausgewertete Zitate, unresolved_references Titel ohne eindeutige Zuordnung. Bei solchen Lücken wird kein Entfernen vorgeschlagen (removals_withheld=true). Die Zuordnungen stammen aus dem Index, Alter unter index_age_seconds. Ohne Index: index-not-built."""
+            """Plant den Kapitelabgleich: Kategorien folgen der Gliederung einer lokalen DOCX (auch ausserhalb von Inputs, mit Fussnoten). Ändert nichts. max_level zählt nur benutzte Überschriftenebenen. Nur Kapitel mit Zitaten und ihre übergeordneten. numbered=true übernimmt die Gliederungsnummern aus dem Inhaltsverzeichnis. uncited_category sammelt nicht zitierte Titel, Sammelwerke zitierter Beiträge ausgenommen. Ausführen mit make_change(operation="apply_chapter_plan", arguments={plan_id}). Die Antwort nennt Zahlen und Beispiele, keine IDs abschreiben. Entfernt nur, was der Abgleich selbst zugeordnet hat, bei uncovered_citations oder unresolved_references nichts. Die Zuordnungen stammen aus dem Index, Alter unter index_age_seconds. Ohne Index: index-not-built."""
             return await call(
                 "plan_chapter_category_diff",
                 word_path=word_path,
                 max_level=max_level,
+                numbered=numbered,
+                uncited_category=uncited_category,
             )
 
         @register("check_citability")
@@ -2102,21 +2124,77 @@ def create_server(
             "Danach genügt make_change wieder.")
 
         @register("make_change", tool_annotations=destructive_write, description=(
-            "Plant, wendet an und speichert jede Änderung in einem Schritt, mit denselben Prüfungen wie einzeln. operation und arguments wie bei "
-            "prepare_change. Vorher der Person kurz sagen, was sich ändert, und nicht auf eine Antwort warten. Wer jede Änderung bestätigen will, "
-            "stellt das im Brückenfenster ein. Die Antwort nennt alte Feldwerte (data.field_changes), betroffene Titel und alte Zuordnungen "
-            "(data.catalogue_changes), Hinweise zum Import (data.import_warnings), "
-            "verborgene Felder nach einem Typwechsel (data.type_changes) und den Aufruf für die Rücknahme (data.undo). "
-            "change-applied-not-saved: angewendet, aber nicht gespeichert. Nur nach rejected-* und behobener Ursache wiederholen, "
-            "sonst und bei ausbleibender Antwort zuerst bridge_status aufrufen."))
+            "Plant, wendet an und speichert in einem Schritt, mit denselben Prüfungen wie einzeln. operation und arguments wie bei "
+            "prepare_change. Der Person kurz sagen, was sich ändert, und nicht auf eine Antwort warten; Bestätigen lässt sich im Brückenfenster einstellen. "
+            "Die Antwort nennt alte Werte (data.field_changes, data.catalogue_changes, data.type_changes), data.import_warnings und die "
+            "Rücknahme (data.undo). change-applied-not-saved: angewendet, nicht gespeichert. Nur nach rejected-* und behobener Ursache "
+            "wiederholen, sonst zuerst bridge_status. Nur hier: apply_chapter_plan(plan_id) wendet den Plan von plan_chapter_category_diff "
+            "an und setzt bei erneutem Aufruf fort, undo_chapter_plan(plan_id) nimmt ihn zurück."))
         async def make_change(operation: StrictStr, arguments: dict) -> CallToolResult:
+            if operation_key(operation) in ("apply_chapter_plan", "undo_chapter_plan"):
+                return await _chapter(operation_key(operation), arguments)
             try:
                 plan = await _planner(operation, arguments, "make_change")
             except BridgeError as exc:
                 return _refused(exc)
             async with exclusive():
                 mode = _current_write_state()[1]
-                prepared = await _phase(plan(**arguments), mode)
+                return await _apply_prepared(await _phase(plan(**arguments), mode), mode)
+
+        async def _chapter(operation: str, arguments: dict) -> CallToolResult:
+            """A chapter plan is several write plans. Each is computed from the live state, so a second call continues."""
+            direction = "undo" if operation == "undo_chapter_plan" else "apply"
+            plan_id = arguments.get("plan_id") if set(arguments) == {"plan_id"} else None
+            if not isinstance(plan_id, str):
+                return _refused(BridgeError("chapter-plan-not-found"))
+            async with exclusive():
+                mode = _current_write_state()[1]
+                done: list[str] = []
+                await _refresh_index_nonfatal_unlocked()
+
+                def stopped(failed: dict) -> CallToolResult:
+                    return result({"control": {**failed["control"], **({"applied": True, "project_mutated": True} if done else {})},
+                                   "data": {**failed["data"], "plan_id": plan_id, "completed_steps": done, "next_step": (
+                                       "Ursache beheben (bei fehlender Sicherung rebaseline_write_state) und make_change "
+                                       f"{operation} mit derselben plan_id erneut aufrufen. Es geht an der Stelle weiter.")}})
+
+                # What Citavi shows is only a result once it is saved.
+                unsaved = await _phase(_call_unlocked("chapter_save_pending"), mode)
+                if unsaved["control"]["outcome"] != "success":
+                    return stopped(unsaved)
+                if unsaved["data"]["pending"]:
+                    return _refused(BridgeError("chapter-step-not-saved"))
+
+                for _ in range(200):
+                    step = await _phase(_call_unlocked("chapter_next_step", plan_id=plan_id, direction=direction), mode)
+                    if step["control"]["outcome"] != "success":
+                        return stopped(step)
+                    if step["data"]["done"]:
+                        return result({"control": {**step["control"], "applied": bool(done), "project_mutated": bool(done)},
+                                       "data": {"plan_id": plan_id, "completed_steps": done, "saved": True if done else None,
+                                                **({"undo": {"operation": "undo_chapter_plan", "arguments": {"plan_id": plan_id}}}
+                                                   if direction == "apply" else {"undone": True})}})
+                    kind, proposal = step["data"]["kind"], step["data"]["proposal_xml"]
+                    prepared = await _phase(call_prepare_typed(lambda: proposal, f"chapter-{kind}"), mode)
+                    changed = (await _apply_prepared(prepared, mode)).structured_content
+                    control = changed["control"]
+                    if control.get("applied") and control["outcome"] != "success":
+                        await _phase(_call_unlocked("chapter_step_unsaved", plan_id=plan_id,
+                                                    undo=changed["data"].get("undo")), mode)
+                    if control["outcome"] == "success":
+                        recorded = await _phase(_call_unlocked("chapter_step_done", plan_id=plan_id, direction=direction,
+                                                               undo=changed["data"].get("undo")), mode)
+                        if recorded["control"]["outcome"] != "success":
+                            return stopped(recorded)
+                        done.append(kind)
+                    if control["outcome"] != "success":
+                        return stopped(changed)
+                    await _refresh_index_nonfatal_unlocked()
+                return stopped({"control": {"outcome": "failed-or-unknown", "code": "chapter-plan-does-not-converge",
+                                            "session": get_session(), "adapter_read_only": False, "remoteVerified": False},
+                                "data": {}})
+
+        async def _apply_prepared(prepared: dict, mode: str) -> CallToolResult:
                 if prepared["control"]["outcome"] != "success":
                     return result(prepared)
                 planned = prepared["data"]
@@ -2429,6 +2507,8 @@ def create_server(
                         "max_field_changes": WRITE_PROPOSAL_SCHEMAS["max_field_changes"],
                         **call,
                     }
+                    if resolved_op in WRITE_PROPOSAL_SCHEMAS["limits"]:
+                        data["limits"] = WRITE_PROPOSAL_SCHEMAS["limits"][resolved_op]
                     wanted = ()
                     if resolved_op in ("apply-batch", "composite-plan", "change-reference-type"):
                         wanted += ("editable_fields", "citation_key")
@@ -2451,7 +2531,7 @@ def create_server(
                 else:
                     data = {"valid_operations": valid_ops, "next_step": "Schema mit operation=<Name> einzeln abrufen.",
                             **{key: WRITE_PROPOSAL_SCHEMAS[key] for key in
-                               ("editable_fields", "max_field_changes", "citation_key", "workflow_notes")}}
+                               ("editable_fields", "max_field_changes", "limits", "citation_key", "workflow_notes")}}
                 return {"readScope": "adapter-schema", "remoteVerified": False}, data
 
             return await call_offline(_describe)

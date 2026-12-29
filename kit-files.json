@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "kit_id": "bf2e2595e920a4be2f2f93b2a455d764fb9cab4290bee234bc88f0507de054dd",
+  "kit_id": "b6c98a2c62a4edb06c604ca14a7054b816d865a6c3e493a559b6eb9f4e0c7da0",
   "files": [
     {
       "path": ".gitattributes",
@@ -20,11 +20,11 @@
     },
     {
       "path": "PORTABLE.md",
-      "sha256": "564dc07019196ad481f2e9045c1ee85837efd39c577151d702a0496184d6529e"
+      "sha256": "1617ff96398b9a3b8f77ad8c195353c0d88ceeb8e81ea668d72544b6f37cfe65"
     },
     {
       "path": "README.md",
-      "sha256": "bd59676b2c999ea9feb62011d7f32569311b1defb4fc048d77d958bb04ce9d52"
+      "sha256": "82ca4a2f9c4fb1d1ffdf80bcc710da4622f50b4f8a25e18670f123b4ae84dba5"
     },
     {
       "path": "bootstrap.py",
@@ -32,7 +32,7 @@
     },
     {
       "path": "bridge/CitaviBridge.cs.in",
-      "sha256": "158e9d99344fab63712fa18970b7e1a1f345cb3d349ebd0d76f1b8b25d833cdb"
+      "sha256": "e8b1f0c473275d9c51a8993d7cf2caa42e696c0e47111c355095b0e3d69e72b1"
     },
     {
       "path": "desktop/launch.cjs",
@@ -40,7 +40,7 @@
     },
     {
       "path": "docs/BRIDGE-HERKUNFT.json",
-      "sha256": "c9635dd82bf13b4ee21ca2d9d6cb82888f80b73cdb259029d1c73154fb648428"
+      "sha256": "4bd787e6c4982762ca5a8b3899649dea4a7b9756ee86bfa33bee62bc4ac74538"
     },
     {
       "path": "docs/CLAUDE-REVIEW-MCP.md",
@@ -48,11 +48,11 @@
     },
     {
       "path": "docs/HISTORIE.md",
-      "sha256": "b7bedffcfaeacc15a240f510912709cd565eb25a23ba2ef75724e0aff0b8e54d"
+      "sha256": "0dd026ad81e16b0beee7d4d04cbf7a8fb40a5aa222e9a8387d3efa7edf69ab75"
     },
     {
       "path": "docs/KI-EINRICHTUNG.md",
-      "sha256": "08f5b8d80187e072721457bc08c0384a7af20b3cb432ea6163bcbda453786383"
+      "sha256": "b26a894f62e6d1ca7cad5b7fc8c8248f9fae0dd40b620aa40fc77ce888b191c5"
     },
     {
       "path": "docs/NACHARBEIT-CLAUDE-011.md",
@@ -72,7 +72,7 @@
     },
     {
       "path": "docs/UEBERGABE.md",
-      "sha256": "461e9b701620d00a4dc99cb514e2c1987e137431f9ee1817389c87895834dbf6"
+      "sha256": "5df648ddf608c1b425f6a4e87b045a26ec17f777eb3aa06b97bb262dba123d9e"
     },
     {
       "path": "docs/VENDOR-HERKUNFT.json",
@@ -80,11 +80,11 @@
     },
     {
       "path": "docs/WERKZEUGE.md",
-      "sha256": "a2a738d7ec736b7947a51ea8abe1965c14ff0ce8681ff28572ee24885107e6cf"
+      "sha256": "01099ad3da681143fc8c98de80e4dc22632c0097ea74e80366bfc9893322ef65"
     },
     {
       "path": "docs/WIEDERAUFBAU.md",
-      "sha256": "dde37c311f906498552bcec117efff3df79bd74667554be7079f52f0cb256609"
+      "sha256": "7a03efb7f83123f35e5d413dc9bdbbdf009bd73b4163020582e0191b7465a448"
     },
     {
       "path": "docs/ZUGRIFF.md",
@@ -100,15 +100,15 @@
     },
     {
       "path": "manifest.json",
-      "sha256": "331afe0ba49214c46eb1315f30d9b4d515fb8e262141ca48bbd1378dd1e284a6"
+      "sha256": "0b201d42562c263d112a1fe43211f1bf150adecc5b8b403582a11626c810e182"
     },
     {
       "path": "provider-files.json",
-      "sha256": "786a1f754804b046c690998c5d6ca2594c2116118a59207894b5908901c15fa1"
+      "sha256": "dd20a5cf7ff7e5167a24a9796eb855bc6eb2763856cf1f85df1e3582118940f8"
     },
     {
       "path": "pyproject.toml",
-      "sha256": "3b383d877d13e37ed7dce22b2aeff16218d1dccb1f2af6b123e6c0e784b972ae"
+      "sha256": "5236aa3fa9ac951d18dc98cf0b9d9b33f39997bf528a751be31b38d384ab61e1"
     },
     {
       "path": "setup.py",
@@ -116,15 +116,23 @@
     },
     {
       "path": "src/citavi_bridge_mcp/__init__.py",
-      "sha256": "e0e7ba5567bb7ed1e80b643f262eb8c1f6e865efba17bcdedc65255d73ed4670"
+      "sha256": "594ac9438759ec96b03780e387208bc1c2b30e03bbdb32d4b1d8e996295d8193"
     },
     {
       "path": "src/citavi_bridge_mcp/archive_evidence.py",
       "sha256": "27cf15989095169bf35d37387d5f2dbc6253986b05295ae2215e912a48958e37"
     },
     {
+      "path": "src/citavi_bridge_mcp/archive_wait.py",
+      "sha256": "21e770e213784145b22b270688b073b4cdf7581622b5a8736912e22ba0e7e494"
+    },
+    {
       "path": "src/citavi_bridge_mcp/changes.py",
       "sha256": "323136c7162e57a7d067131b691801007fdbfb31108b5de699d63a28d26d4717"
+    },
+    {
+      "path": "src/citavi_bridge_mcp/chapter_sync.py",
+      "sha256": "9b65a13d95b91e72c89f3581d6e7d582cc8fa1faff1b1db15056059b70b38329"
     },
     {
       "path": "src/citavi_bridge_mcp/citability.py",
@@ -136,11 +144,11 @@
     },
     {
       "path": "src/citavi_bridge_mcp/client.py",
-      "sha256": "8829000560eb7ddde85ec4669231a43e29f939f1bf91865b679a43a223293b76"
+      "sha256": "c840184bd74e776aee3afc9000751d718081b436370d6e101114f309c76c5a81"
     },
     {
       "path": "src/citavi_bridge_mcp/config.py",
-      "sha256": "0ed0c0dd8a8e5f81b41b5f345aea7e9cedb503fb8ab76476e0a42892f46f1e40"
+      "sha256": "e1612210fdaa91562fca7e68a22d4f0827e74be41937fcf65edf1b4d080d12c2"
     },
     {
       "path": "src/citavi_bridge_mcp/execution.py",
@@ -156,7 +164,7 @@
     },
     {
       "path": "src/citavi_bridge_mcp/hints.py",
-      "sha256": "9eed4f9f112044e4682a11556874eb7b28bc4d49215d9cbe670f90320bfce1e0"
+      "sha256": "ebf1f5ce1e2784111b07c6df01e894a4933d95642e94b832cc71e2bb3c018c84"
     },
     {
       "path": "src/citavi_bridge_mcp/index.py",
@@ -188,7 +196,7 @@
     },
     {
       "path": "src/citavi_bridge_mcp/server.py",
-      "sha256": "3d44c9a09975f199908789691b580ce6709a2b6e36dc6813eec31af4845f90f8"
+      "sha256": "ff38a5ed63a952f3c321c46e80347ce10a7345d0a9463343ec62735147635413"
     },
     {
       "path": "src/citavi_bridge_mcp/setup_tx.py",
@@ -196,7 +204,7 @@
     },
     {
       "path": "src/citavi_bridge_mcp/tools.py",
-      "sha256": "b19813750ee5f1f1c2e341765c238766ffbb1977391087e8f7d336329ea04927"
+      "sha256": "4150d8dec7b9cfff8d136283e83488e2b904a9b02cc28e3faa52231cb3915493"
     },
     {
       "path": "src/citavi_bridge_mcp/toolsets.py",
@@ -212,19 +220,19 @@
     },
     {
       "path": "src/citavi_bridge_mcp/vendor/plan_word_chapters.py",
-      "sha256": "b7db254f4f8d6170d2dd7b65e31efeb5deb38ade2b00eccb1dc9e688e28dd537"
+      "sha256": "99997bd7a266d64a4a00e86cf9e58b83349b190a262a4417439e1c93a4d7a2c7"
     },
     {
       "path": "src/citavi_bridge_mcp/word_placeholders.py",
-      "sha256": "3ca25e1340bffd476e99a5e9b03399e0fb28a3b90ce166a684a6f9c894cae68d"
+      "sha256": "4cfd8d5e0b80b3b4aecf56d3a408b9862507c387e39c0dd4e109cee9faef302f"
     },
     {
       "path": "src/citavi_bridge_mcp/write_proposals.py",
-      "sha256": "f87beff3e02dfd678b40a97c1bdc04db53eb7469d22066758c60c731a5c96501"
+      "sha256": "a62d6610d033cea8ccfb443627e7f1ce9c66dc23cf65038455c837d56094b3b0"
     },
     {
       "path": "src/citavi_bridge_mcp/write_transport.py",
-      "sha256": "1b033ea325ecbdf416e9beb20ed79731a8e9532eea5e2a260d8c2f7bd1a47a26"
+      "sha256": "0c04aae4047883434c2419ae5b68df38eee984cba28945d5c4b34caea753638d"
     },
     {
       "path": "tests/fixtures.py",
@@ -308,7 +316,7 @@
     },
     {
       "path": "tests/test_rc18_rebind_and_compare.py",
-      "sha256": "6069b45030625ff5d8b79889751224356ed808f41a2182cb8647210cd31187c6"
+      "sha256": "bf8025be675566c549f2b577c712f8175590803c33ff04ec3ab0eb684daab9aa"
     },
     {
       "path": "tests/test_rc3_review_regressions.py",
@@ -376,7 +384,7 @@
     },
     {
       "path": "tests/test_v060_features.py",
-      "sha256": "92db8b46ae2295e7e97a50a1a60602e27e4fa0609664f4cc249751fc920b93cb"
+      "sha256": "2e08724969a0834cc9da3c70106465ae0657d5999d0cbf43c57ed26e61198b9f"
     },
     {
       "path": "tests/test_v090_features.py",
@@ -384,7 +392,7 @@
     },
     {
       "path": "tests/test_v100_review.py",
-      "sha256": "75d0f08b16020084975210b8c3a9a15da06a01ab32fb1ee0e5783305478f7741"
+      "sha256": "1acb5abfe3143299895b798eea2d268c3b56529fafd1b94e85d241077fa6b4c2"
     },
     {
       "path": "tests/test_v110_confirmation.py",
@@ -411,6 +419,26 @@
       "sha256": "d8100c160af5355be8e63c4bab08a2abb9249a2d0cf9b890d72fd5cf809e745d"
     },
     {
+      "path": "tests/test_v140_category_limits.py",
+      "sha256": "b582de0555097850b2fad2e48334c81843d2b6b9da1baad2f6d8b66a680978a2"
+    },
+    {
+      "path": "tests/test_v140_chapter_sync.py",
+      "sha256": "ef0df89fdb7bc9eb5a4cdb31fb1899b5e12d03758480302cb9ce97600cf254aa"
+    },
+    {
+      "path": "tests/test_v140_long_archive.py",
+      "sha256": "bf2f9e32b066d3fd9874a7fbbd158725b7c753b674a5d9e1df2b1036d155ea61"
+    },
+    {
+      "path": "tests/test_v140_reply_reread.py",
+      "sha256": "c67429033ace939af84b4d6165a5bda8b8adfd0d58c8508f887348fae0521681"
+    },
+    {
+      "path": "tests/test_v140_word_binding.py",
+      "sha256": "b90f537d4ddef0e97a279d2dcb778ca6eb84a3d9b52dde461e72f0a2b56f04f8"
+    },
+    {
       "path": "tests/test_vendor_duplicates.py",
       "sha256": "39e86b482ca935f7c439a77192e7ce48d53432c641fbf89a1be427172e175967"
     },
@@ -424,7 +452,7 @@
     },
     {
       "path": "uv.lock",
-      "sha256": "5c48fa167910aa4e2f9c7caf0a0d3619b3a9afeae6fca64d98807a443765b52b"
+      "sha256": "acfbc750975611870d649556ad190ca44e728f5ab550a3172e0a34ff3fb46eda"
     }
   ]
 }

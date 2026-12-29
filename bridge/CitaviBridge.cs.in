@@ -37,7 +37,7 @@ SOFTWARE.
 public static class CitaviMacro
 {
     public const string ImplementationVersion = "10.1-rc15";
-    public const string BridgeVersion = "1.3.1";
+    public const string BridgeVersion = "1.4.0";
     public const string Root = {{BRIDGE_ROOT_LITERAL}};
     public const string AllowedPath = {{PROJECT_PATH_LITERAL}};
     public const string AllowedName = {{PROJECT_NAME_LITERAL}};
@@ -1252,6 +1252,7 @@ public static class CitaviMacro
                     string safetyRoot=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CitaviFileBridge","safety",LocalWrites?LocalSafetyId(projectPath):AllowedCloudId);
                     var processInfo=System.Diagnostics.Process.GetCurrentProcess();
                     activeCloudSafety=new CloudWriteSafety(safetyRoot,key,projectPath,processInfo.Id+":"+processInfo.StartTime.ToUniversalTime().ToString("o")+":"+token,LocalWrites);
+                    activeCloudSafety.NoUnsavedChanges=delegate{return !project.IsDirty&&!project.IsSaveFaulted&&project.UnsavedChangesCount==0;};
                     activeCloudSafety.ScanReceipts(Root);
                 }catch(Exception ex){activeCloudSafety=null;safetyError=ex.Message;}
             }
@@ -1816,7 +1817,7 @@ public sealed class BridgeWindow {
         operation=op;title=(caption??"").Replace('\r',' ').Replace('\n',' ');
         if(title.Length>90)title=title.Substring(0,89)+"…";
         if(op=="save"&&title=="")title=pending;
-        current.Text=Clock()+"   "+(op=="create-archive"?"Sicherung wird erstellt · etwa zwei Minuten":Activity(op)+" läuft")+
+        current.Text=Clock()+"   "+(op=="create-archive"?"Sicherung wird erstellt · bei grossen Projekten über zehn Minuten":Activity(op)+" läuft")+
                 (title==""?"":" · "+title);
         current.Refresh();
     }
@@ -2580,7 +2581,7 @@ public static class CitaviChapterCategories
     internal static void CheckShape(System.Xml.XmlElement c) {
         string op=c.GetAttribute("operation");
         foreach(System.Xml.XmlElement row in c.SelectNodes("*")){
-            Exact(row,op=="rename-categories"?new[]{"id","expectedName","newName"}:op=="assign-categories"?new[]{"id","title","expectedCategories"}:new[]{"key"},op=="rename-categories"?null:op=="assign-categories"?"category":"segment");
+            Exact(row,op=="rename-categories"?new[]{"id","expectedName","newName","anywhere"}:op=="assign-categories"?new[]{"id","title","expectedCategories"}:new[]{"key"},op=="rename-categories"?null:op=="assign-categories"?"category":"segment");
             foreach(System.Xml.XmlElement part in row.SelectNodes("*")){
                 Exact(part,part.Name=="category"?new[]{"id"}:new string[0],null);
                 if(part.Name=="category"&&part.InnerText.Trim()!="")throw new System.InvalidOperationException("Unbekannte Angabe im Kategorienauftrag.");
@@ -2667,6 +2668,8 @@ public static class CitaviChapterCategories
     public static void Rename(SwissAcademic.Citavi.Project p,System.Xml.XmlElement c,System.Xml.XmlElement result,bool writes,string journalPath,System.Action<int> injectFailure) {
         if(!writes)throw new System.Exception("Schreibfreigabe fehlt.");
         CitaviMacro.EnsureNewJournal(journalPath);
+        // A row marked anywhere="true" comes from the chapter sync, which works in the person's own tree. Every other rename stays inside the chapter root.
+        if(c.SelectNodes("rename").Cast<System.Xml.XmlElement>().Any(x=>x.HasAttribute("anywhere"))){RenameAnywhere(p,c,result,writes,journalPath,injectFailure);return;}
         var root=Root(p);var allowed=new System.Collections.Generic.Dictionary<string,SwissAcademic.Citavi.Category>();Collect(root,allowed);allowed.Remove(root.Id.ToString());
         var parents=new System.Collections.Generic.Dictionary<string,string>();
         System.Action<SwissAcademic.Citavi.Category> scan=null;scan=delegate(SwissAcademic.Citavi.Category node){foreach(var child in node.Categories){parents[child.Id.ToString()]=node.Id.ToString();scan(child);}};scan(root);
@@ -2682,10 +2685,73 @@ public static class CitaviChapterCategories
         }catch(System.Exception ex){bool failed=false;foreach(var row in touched.AsEnumerable().Reverse()){try{CitaviMacro.GuardCloudMutation(p,writes);var category=allowed[row.GetAttribute("id")];category.Name=row.GetAttribute("expectedName");if(category.Name!=row.GetAttribute("expectedName"))failed=true;}catch{failed=true;}}journal.SetAttribute("state",failed?"rollback-failed":"rolled-back");journal.SetAttribute("error",ex.Message);CitaviMacro.AtomicSave(d,journalPath);throw;}
         result.SetAttribute("renamed",rows.Length.ToString());result.SetAttribute("journal",journalPath);foreach(var row in rows)result.AppendChild(result.OwnerDocument.ImportNode(row,true));
     }
+    static void RenameAnywhere(SwissAcademic.Citavi.Project p,System.Xml.XmlElement c,System.Xml.XmlElement result,bool writes,string journalPath,System.Action<int> injectFailure) {
+        if(c.SelectNodes("rename").Cast<System.Xml.XmlElement>().Any(x=>x.GetAttribute("anywhere")!="true"))throw new System.Exception("Kategorieidentitaet, Altname oder neuer Name ungueltig.");
+        // Any category of the project, because the chapter sync works in the person's own tree. Only the chapter root keeps its name.
+        var allowed=new System.Collections.Generic.Dictionary<string,SwissAcademic.Citavi.Category>();
+        var parents=new System.Collections.Generic.Dictionary<string,string>();
+        System.Action<System.Collections.Generic.IEnumerable<SwissAcademic.Citavi.Category>,string> scan=null;
+        scan=delegate(System.Collections.Generic.IEnumerable<SwissAcademic.Citavi.Category> nodes,string parent){foreach(var node in nodes){string id=node.Id.ToString();parents[id]=parent;if(parent!=""||node.Name!=RootName)allowed.Add(id,node);scan(node.Categories,id);}};
+        scan(p.Categories,"");
+        var rows=c.SelectNodes("rename").Cast<System.Xml.XmlElement>().ToArray();if(rows.Length<1||rows.Length>250)throw new System.Exception("Erwartet 1 bis 250 Kategorieumbenennungen.");
+        var changes=new System.Collections.Generic.Dictionary<string,System.Xml.XmlElement>();
+        foreach(var row in rows){string id=row.GetAttribute("id"),name=row.GetAttribute("newName");CitaviMacro.ValidateValue(name,"neuer Kategoriename");if(changes.ContainsKey(id)||!allowed.ContainsKey(id)||allowed[id].Name!=row.GetAttribute("expectedName")||System.String.IsNullOrWhiteSpace(name)||name.Length>250)throw new System.Exception("Kategorieidentitaet, Altname oder neuer Name ungueltig.");changes.Add(id,row);}
+        // Only the siblings of a renamed category can clash because of this order.
+        var touchedParents=new System.Collections.Generic.HashSet<string>(changes.Keys.Select(x=>parents[x]));
+        var finalNames=new System.Collections.Generic.HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
+        foreach(var pair in allowed){if(!touchedParents.Contains(parents[pair.Key]))continue;string name=changes.ContainsKey(pair.Key)?changes[pair.Key].GetAttribute("newName"):pair.Value.Name;if(!finalNames.Add(parents[pair.Key]+"|"+name))throw new System.Exception("Gleicher Kategoriename unter demselben Elternknoten.");}
+        var d=Journal(p,c,"rename");var journal=d.DocumentElement;foreach(var row in rows)journal.AppendChild(d.ImportNode(row,true));CitaviMacro.AtomicSave(d,journalPath);
+        var touched=new System.Collections.Generic.List<System.Xml.XmlElement>();
+        try{
+            foreach(var row in rows){if(injectFailure!=null)injectFailure(touched.Count);CitaviMacro.GuardCloudMutation(p,writes);touched.Add(row);var category=allowed[row.GetAttribute("id")];category.Name=row.GetAttribute("newName");if(category.Name!=row.GetAttribute("newName"))throw new System.Exception("Kategoriename nicht wie angefordert uebernommen.");}
+            journal.SetAttribute("state","applied");CitaviMacro.AtomicSave(d,journalPath);
+        }catch(System.Exception ex){bool failed=false;foreach(var row in touched.AsEnumerable().Reverse()){try{CitaviMacro.GuardCloudMutation(p,writes);var category=allowed[row.GetAttribute("id")];category.Name=row.GetAttribute("expectedName");if(category.Name!=row.GetAttribute("expectedName"))failed=true;}catch{failed=true;}}journal.SetAttribute("state",failed?"rollback-failed":"rolled-back");journal.SetAttribute("error",ex.Message);CitaviMacro.AtomicSave(d,journalPath);throw;}
+        result.SetAttribute("renamed",rows.Length.ToString());result.SetAttribute("journal",journalPath);foreach(var row in rows)result.AppendChild(result.OwnerDocument.ImportNode(row,true));
+    }
 }
 
 // Version 10 test-mode safety state. No Original-mode authorization lives here.
 // Files are local operator evidence, not tamper-proof credentials or server receipts.
+// One object as dotted name -> literal text. Anything unexpected gives null, so the caller stays strict.
+internal sealed class FlatJson {
+    readonly string text;int at;readonly Dictionary<string,string> values=new Dictionary<string,string>(StringComparer.Ordinal);
+    FlatJson(string source){text=source;}
+    internal static Dictionary<string,string> Read(string source){
+        var json=new FlatJson(source??"");
+        if(!json.Object("",0))return null;
+        json.Space();return json.at==json.text.Length?json.values:null;
+    }
+    void Space(){while(at<text.Length&&Char.IsWhiteSpace(text[at]))at++;}
+    bool Next(char c){Space();if(at>=text.Length||text[at]!=c)return false;at++;return true;}
+    string Quoted(){
+        if(!Next('"'))return null;
+        int start=at-1;
+        while(at<text.Length){
+            if(text[at]=='\\'){at+=2;continue;}
+            if(text[at++]=='"')return text.Substring(start,at-start);
+        }
+        return null;
+    }
+    bool Object(string prefix,int depth){
+        if(depth>8||!Next('{'))return false;
+        if(Next('}')){if(prefix!="")values.Add(prefix.TrimEnd('.'),"{}");return true;}  // An empty object is a field, too.
+        do{
+            string name=Quoted();
+            if(name==null||name.IndexOf('.')>=0||!Next(':'))return false;
+            name=prefix+name.Substring(1,name.Length-2);
+            Space();
+            if(at<text.Length&&text[at]=='{'){if(!Object(name+".",depth+1))return false;}
+            else{
+                string value;
+                if(at<text.Length&&text[at]=='"')value=Quoted();
+                else{int start=at;while(at<text.Length&&(Char.IsLetterOrDigit(text[at])||text[at]=='-'||text[at]=='+'||text[at]=='.'))at++;value=at>start?text.Substring(start,at-start):null;}
+                if(value==null||values.ContainsKey(name))return false;
+                values.Add(name,value);
+            }
+        }while(Next(','));
+        return Next('}');
+    }
+}
 public sealed class CloudWriteSafety {
     readonly string directory,key,projectPath,processIdentity,statePath;
     string stateHash;
@@ -3307,6 +3373,8 @@ public sealed class CloudWriteSafety {
         if(String.IsNullOrEmpty(aid)||String.IsNullOrEmpty(ahash))return null;
         return ActiveAttempt(ahash);
     }
+    // Set by the bridge window. Without it the comparison cannot tell and stays strict.
+    internal Func<bool> NoUnsavedChanges;
     public void Compare(XmlDocument current){Compare(current,false,false);}
     public void CompareForRecovery(XmlDocument current){bool allow=S.GetAttribute("activeOutcome")=="completed-sdk"&&S.GetAttribute("saveAttempted")=="false";Compare(current,allow,false);}
     void Compare(XmlDocument current,bool allowCloudRevisionAdvance,bool duringSaveCompleted){
@@ -3320,7 +3388,9 @@ public sealed class CloudWriteSafety {
         bool identical=SnapshotHash(expected)==SnapshotHash(actual);
         bool revisionOnly=!identical&&allowCloudRevisionAdvance&&SameAfterCloudRevisionAdvance(expected,actual);
         bool saveCommitOnly=!identical&&!revisionOnly&&SameAfterCloudSaveCommit(expected,actual,duringSaveCompleted);
-        if(!identical&&!revisionOnly&&!saveCommitOnly) {
+        // Citavi loads cover and cache data only when it needs them. That alone is no change to the project.
+        bool localCacheOnly=!identical&&!revisionOnly&&!saveCommitOnly&&S.GetAttribute("activeOutcome")!="failed-or-unknown"&&NoUnsavedChanges!=null&&NoUnsavedChanges()&&SameExceptLocalCache(expected,actual);
+        if(!identical&&!revisionOnly&&!saveCommitOnly&&!localCacheOnly) {
             if(S.GetAttribute("activeOutcome")=="completed-sdk"){
                 string activeId=S.GetAttribute("activePlanId"),activeHash=S.GetAttribute("activePlanHash");
                 try{
@@ -3338,7 +3408,7 @@ public sealed class CloudWriteSafety {
             }
             ClearArchiveAnchorAttrs();S.SetAttribute("comparisonRequired","true");S.SetAttribute("reason","plan-snapshot-mismatch");Save();throw new InvalidOperationException("PLANABWEICHUNG: Nur Lesen; Abweichungen klaeren. Kein automatisches Uebernehmen.");
         }
-        string kind=revisionOnly?"cloud-revision-only":saveCommitOnly?"cloud-save-commit-only":"exact";
+        string kind=revisionOnly?"cloud-revision-only":saveCommitOnly?"cloud-save-commit-only":localCacheOnly?"local-cache-only":"exact";
         if(saveCommitOnly&&!duringSaveCompleted){
             string preCommit=Path.Combine(directory,"safety-plan-"+PlanId+"-precommit.xml");
             string postCommit=Path.Combine(directory,"safety-plan-"+PlanId+"-postcommit.xml");
@@ -3450,7 +3520,7 @@ public sealed class CloudWriteSafety {
             S.SetAttribute("activeOutcome","recovered-exact");
             kind="exact-after-failed-attempt";
         }
-        S.SetAttribute("comparisonRequired","false");ClearSafetyReasonOnSuccess();S.SetAttribute("comparisonKind",kind);S.SetAttribute("comparisonExactCheckpointVerified",(identical||revisionOnly)?"true":"false");S.SetAttribute("comparedUtc",DateTime.UtcNow.ToString("o"));S.SetAttribute("comparisonProcessIdentity",processIdentity);Save();
+        S.SetAttribute("comparisonRequired","false");ClearSafetyReasonOnSuccess();S.SetAttribute("comparisonKind",kind);S.SetAttribute("comparisonExactCheckpointVerified",(identical||revisionOnly||localCacheOnly)?"true":"false");S.SetAttribute("comparedUtc",DateTime.UtcNow.ToString("o"));S.SetAttribute("comparisonProcessIdentity",processIdentity);Save();
         // PermanentSaveBlocked intentionally survives a matching comparison.
     }
     static string BytesHash(byte[] bytes){using(var h=System.Security.Cryptography.SHA256.Create())return BitConverter.ToString(h.ComputeHash(bytes)).Replace("-","").ToLowerInvariant();}
@@ -3621,6 +3691,39 @@ public sealed class CloudWriteSafety {
         copy.DocumentElement.SetAttribute("Version","0.0.0.0");
         NormalizeLinkRows(copy.DocumentElement);
         return TextHash(copy.OuterXml);
+    }
+    // Exactly these values may differ. Every other field, also an unknown one, stays a deviation.
+    static readonly string[] CachedCoverFields={"Properties.ContentType","Properties.ContentDisposition","Properties.FileName","ErrorMessage","LinkedResourceStatus"};
+    static readonly string[] CachedAddressFields={"CacheFilePath"};
+    bool SameExceptLocalCache(XmlElement expected,XmlElement actual){
+        if(!projectPath.StartsWith("cloud:",StringComparison.Ordinal))return false;
+        string changeset=expected.GetAttribute("Changeset");
+        if(changeset.Length==0||actual.GetAttribute("Changeset")!=changeset)return false;
+        var before=(XmlElement)expected.CloneNode(true);var after=(XmlElement)actual.CloneNode(true);
+        TakeOverCachedValues(before,after,"References","Reference","CoverPath",CachedCoverFields);
+        TakeOverCachedValues(before,after,"Locations","Location","Address",CachedAddressFields);
+        // Only the order of the rows. The outline order is in CategoryCategories, which stays exact.
+        SortCategoryRows(before);SortCategoryRows(after);
+        return SameCanonicalExport(before,after);
+    }
+    static void TakeOverCachedValues(XmlElement before,XmlElement after,string section,string row,string field,string[] allowed){
+        var old=IdEntitiesInSection(before,section);var current=IdEntitiesInSection(after,section);
+        if(old==null||current==null)return;
+        foreach(var pair in current){
+            XmlElement other;if(pair.Value.Name!=row||!old.TryGetValue(pair.Key,out other))continue;
+            var a=other.SelectNodes(field);var b=pair.Value.SelectNodes(field);
+            if(a.Count!=1||b.Count!=1||a[0].SelectNodes("*").Count>0||b[0].SelectNodes("*").Count>0||a[0].InnerText==b[0].InnerText)continue;
+            var x=FlatJson.Read(a[0].InnerText);var y=FlatJson.Read(b[0].InnerText);
+            if(x==null||y==null)continue;
+            Func<Dictionary<string,string>,bool> emptyProperties=d=>!d.ContainsKey("Properties")||d["Properties"]=="{}";
+            if(x.Keys.Union(y.Keys).All(name=>allowed.Contains(name)||name=="Properties"&&emptyProperties(x)&&emptyProperties(y)||x.ContainsKey(name)&&y.ContainsKey(name)&&x[name]==y[name]))b[0].InnerText=a[0].InnerText;
+        }
+    }
+    static void SortCategoryRows(XmlElement snapshot){
+        var rows=IdEntitiesInSection(snapshot,"Categories");
+        if(rows==null||rows.Count<2)return;
+        var section=(XmlElement)snapshot.SelectSingleNode("Categories");
+        foreach(var id in rows.Keys.OrderBy(x=>x,StringComparer.Ordinal))section.AppendChild(rows[id]);
     }
     bool SameAfterCloudRevisionAdvance(XmlElement expected,XmlElement actual){
         if(!projectPath.StartsWith("cloud:",StringComparison.Ordinal))return false;
@@ -11087,16 +11190,44 @@ public static class CitaviOrganizeStyle {
 
     // --- 5b. Create Categories Tree (v0.6.0: arbitrary outline hierarchy, reuse existing by Name, full undo-organize) ---
 
+    // One count everywhere: the categories a plan newly creates. Existing ones are free.
+    internal const int MaxNewCategoriesPerPlan = 100;
+    internal const int MaxCategoryPathsPerPlan = 500;
+
+    internal static int CountNewCategories(Project project, IEnumerable<string[]> paths) {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var segs in paths) {
+            IEnumerable<Category> siblings = project.Categories;
+            string key = "";
+            foreach (string seg in segs) {
+                key += "\u0001" + seg; // Not a legal XML character, so no name can contain it.
+                var existing = siblings == null ? null : siblings.FirstOrDefault(x => String.Equals(x.Name, seg, StringComparison.Ordinal));
+                if (existing != null) siblings = existing.Categories;
+                else { siblings = null; seen.Add(key); }
+            }
+        }
+        return seen.Count;
+    }
+
+    internal static string[] CategoryPathSegments(XmlElement path) {
+        return path.SelectNodes("segment").Cast<XmlElement>().Select(x => (x.InnerText ?? "").Trim()).ToArray();
+    }
+
+    internal static void RequireNewCategoryLimit(Project project, IEnumerable<string[]> paths) {
+        int added = CountNewCategories(project, paths);
+        if (added > MaxNewCategoriesPerPlan)
+            throw new InvalidOperationException("Der Plan wuerde " + added + " neue Kategorien anlegen; erlaubt sind " + MaxNewCategoriesPerPlan + " je Plan.");
+    }
+
     internal static List<Tuple<string, string[]>> ValidateCreateCategories(Project project, XmlElement command, int maxCategoryActions) {
         var paths = command.SelectNodes("path").Cast<XmlElement>().ToArray();
-        if (paths.Length < 1 || paths.Length > maxCategoryActions)
-            throw new InvalidOperationException("create-categories erfordert 1 bis " + maxCategoryActions + " Pfade.");
+        if (paths.Length < 1 || paths.Length > MaxCategoryPathsPerPlan)
+            throw new InvalidOperationException("create-categories erfordert 1 bis " + MaxCategoryPathsPerPlan + " Pfade (erhalten: " + paths.Length + ").");
         var seenKeys = new HashSet<string>(StringComparer.Ordinal);
         var specs = new List<Tuple<string, string[]>>();
-        int totalSegments = 0;
         foreach (var path in paths) {
             CheckSchema(path, new[] { "key" }, new[] { "segment" }, "path");
-            var segs = path.SelectNodes("segment").Cast<XmlElement>().Select(x => (x.InnerText ?? "").Trim()).ToArray();
+            var segs = CategoryPathSegments(path);
             if (segs.Length < 1 || segs.Length > 6)
                 throw new InvalidOperationException("Kategoriepfad muss 1 bis 6 Ebenen umfassen.");
             foreach (string s in segs) {
@@ -11108,11 +11239,9 @@ public static class CitaviOrganizeStyle {
             if (String.IsNullOrEmpty(key)) key = String.Join(" / ", segs);
             if (!seenKeys.Add(key))
                 throw new InvalidOperationException("Doppelter Pfadschluessel in create-categories: " + key);
-            totalSegments += segs.Length;
             specs.Add(Tuple.Create(key, segs));
         }
-        if (totalSegments > Math.Max(maxCategoryActions * 4, 200))
-            throw new InvalidOperationException("Gesamtanzahl der Kategorie-Segmente ueberschreitet das Limit.");
+        RequireNewCategoryLimit(project, specs.Select(x => x.Item2));
         return specs;
     }
 
@@ -12849,14 +12978,15 @@ public static class CitaviWritePlans {
         else if(op=="add-subheading"){if(c.SelectNodes("subheading").Count!=1)throw new InvalidOperationException("Genau ein subheading-Element erforderlich.");children=new[]{"subheading"};}
         else if(op=="set-citation-style"){if(c.SelectNodes("citationStyle").Count!=1)throw new InvalidOperationException("Genau ein citationStyle-Element erforderlich.");children=new[]{"citationStyle"};}
         else if(op=="assign-groups"||op=="assign-keywords"||op=="assign-categories-batch"){int cnt=c.SelectNodes("assignment").Count;if(cnt<1||cnt>maxAffected)throw new InvalidOperationException(op+" ueberschreitet Obergrenze (1 bis "+maxAffected+").");children=new[]{"assignment"};}
-        else if(op=="create-categories"){int cnt=c.SelectNodes("path").Count;int segs=c.SelectNodes("path/segment").Count;int maxCategories=MaxCategoryActions();if(cnt<1||segs<1||segs>maxCategories||cnt>maxCategories)throw new InvalidOperationException("create-categories ueberschreitet Obergrenze (1 bis "+maxCategories+").");children=new[]{"path"};}
+        else if(op=="create-categories"){int cnt=c.SelectNodes("path").Count;if(cnt<1||cnt>CitaviOrganizeStyle.MaxCategoryPathsPerPlan)throw new InvalidOperationException("create-categories erfordert 1 bis "+CitaviOrganizeStyle.MaxCategoryPathsPerPlan+" Pfade (erhalten: "+cnt+").");CitaviOrganizeStyle.RequireNewCategoryLimit(p,c.SelectNodes("path").Cast<XmlElement>().Select(CitaviOrganizeStyle.CategoryPathSegments));children=new[]{"path"};}
         else if(op=="composite-plan"){
             if(c.SelectSingleNode("step/change[@field='CitationKey']")!=null)
                 throw new InvalidOperationException(p.Engine.Settings.BibTeXCitationKey.IsCitationKeyEnabled?
                     "CitationKey braucht einen eigenen Plan.":"CitationKey ist in Citavi deaktiviert und braucht einen eigenen Plan.");
             var steps=c.SelectNodes("step").Cast<XmlElement>().ToArray();
             if(steps.Length<1||steps.Length>15)throw new InvalidOperationException("composite-plan erfordert 1 bis 15 Schritte.");
-            int totalFieldChanges=0,totalCategoryActions=0,totalImportCount=0;
+            int totalFieldChanges=0,totalImportCount=0;
+            var newCategoryPaths=new List<string[]>();
             var totalAffectedRefs=new HashSet<string>(StringComparer.Ordinal);
             // Expected values belong to the pre-plan snapshot. Never rebase them mid-plan.
             // Only pre-mutation links describe each person step's input. BeginSave sees
@@ -12873,7 +13003,7 @@ public static class CitaviWritePlans {
                 if(addedLinks.TryGetValue(Guid.Parse(id),out added))refs.UnionWith(added);
                 return refs;
             };
-            int maxFields=MaxFieldChanges(),maxCats=MaxCategoryActions();
+            int maxFields=MaxFieldChanges();
             foreach(var step in steps){
                 string sOp=step.GetAttribute("operation");
                 if(!CompositeAllowedOps.Contains(sOp))throw new InvalidOperationException("Composite-Schrittoperation nicht freigegeben: "+sOp);
@@ -12955,7 +13085,7 @@ public static class CitaviWritePlans {
                         CitaviPeople.IncludeDescendants(p,changedFields);
                         mayRefreshShortTitle.UnionWith(changedFields);
                     }else if(sOp=="create-categories"){
-                        totalCategoryActions+=step.SelectNodes("path/segment").Count;
+                        newCategoryPaths.AddRange(step.SelectNodes("path").Cast<XmlElement>().Select(CitaviOrganizeStyle.CategoryPathSegments));
                     }else if(sOp=="assign-categories-batch"||sOp=="assign-groups"||sOp=="assign-keywords"){
                         foreach(XmlElement asgn in step.SelectNodes("assignment"))totalAffectedRefs.Add(asgn.GetAttribute("referenceId"));
                     }else if(sOp=="import-record"){
@@ -12964,7 +13094,7 @@ public static class CitaviWritePlans {
                 }
             }
             if(totalFieldChanges>maxFields)throw new InvalidOperationException("composite-plan ueberschreitet MaxFieldChanges ("+maxFields+").");
-            if(totalCategoryActions>maxCats)throw new InvalidOperationException("composite-plan ueberschreitet MaxCategoryActions ("+maxCats+").");
+            CitaviOrganizeStyle.RequireNewCategoryLimit(p,newCategoryPaths);
             // Apply checked this limit before the first change. In the changed project an imported title would also count as an affected one.
             if(!appliedCheckpoint&&totalAffectedRefs.Count+totalImportCount>maxAffected)throw new InvalidOperationException("composite-plan ueberschreitet MaxAffectedReferences. Anzahl "+(totalAffectedRefs.Count+totalImportCount)+", Grenze "+maxAffected+".");
             children=new[]{"step"};
@@ -13437,7 +13567,7 @@ public static class CitaviWritePlans {
             if(cnt<1||cnt>maxAffected)throw new InvalidOperationException("Tag-Ruecknahme ueberschreitet MaxAffectedReferences.");
         }else if(jOp=="create-categories"){
             int cnt=journal.SelectNodes("created").Count;
-            if(cnt>maxCategoryActions)throw new InvalidOperationException("Kategorie-Ruecknahme ueberschreitet MaxCategoryActions.");
+            if(cnt>CitaviOrganizeStyle.MaxNewCategoriesPerPlan)throw new InvalidOperationException("Kategorie-Ruecknahme ueberschreitet 100 neue Kategorien je Plan.");
         }else if(jOp=="update-task"){
             int cnt=journal.SelectNodes("task").Count;
             if(cnt<1||cnt>maxAffected)throw new InvalidOperationException("Aufgaben-Ruecknahme ueberschreitet MaxAffectedReferences.");
@@ -18199,7 +18329,7 @@ public static class CitaviWritePlans {
     }
     static readonly string[] SwitchNames={"IsOrganization","Protected","autoSort","matchCase","matchWholeWord","deleteEmptySource","allowLinked"};
     // Limits, hashes and preconditions. They change nothing in the project.
-    static readonly HashSet<string> SilentNames=new HashSet<string>("operation requestId planSha256 writePlanSha256 schema moduleVersion projectKey projectPath maximumAffectedReferences affectedReferences sha256 protectedSha256 applied allowLinked allowMultiple allowDuplicate encoding allowClear confirmDelete childCount key utc rollback mutation verified xml:space annotationId entityLinkId".Split(' '),StringComparer.Ordinal);
+    static readonly HashSet<string> SilentNames=new HashSet<string>("operation requestId planSha256 writePlanSha256 schema moduleVersion projectKey projectPath maximumAffectedReferences affectedReferences sha256 protectedSha256 applied allowLinked allowMultiple allowDuplicate encoding allowClear anywhere confirmDelete childCount key utc rollback mutation verified xml:space annotationId entityLinkId".Split(' '),StringComparer.Ordinal);
     static readonly string[] AutoTitleFields={"Title","Subtitle","Year","Date","Authors","Editors","Organizations","LastName","FirstName","Abbreviation","periodicalId"};
     static Dictionary<string,string> Names(string pairs){
         var x=pairs.Split('|');var d=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
