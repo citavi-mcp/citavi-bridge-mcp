@@ -16,7 +16,7 @@ VERSION = "1.4.0"
 KIT_VERSION = "1.4.0"
 MODES = ("readonly", "CloudTestWrites", "CloudOriginalWrites", "LocalReadOnly", "LocalWrites")
 BUNDLE = f"citavi-bridge-mcp-{KIT_VERSION}.mcpb"
-PIN = "380f774043f6ef3f89235b452d5589b8b3463107c5e084c5f05752a14515f7cb"
+PIN = "3ed8cc0dc294291f8880d0bb25d5a9c4881b795043198764c91d90aaa8c92b5c"
 
 
 def sha(data):
