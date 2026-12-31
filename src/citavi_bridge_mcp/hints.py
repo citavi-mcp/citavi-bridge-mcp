@@ -231,6 +231,8 @@ EXTENDED_CONTROL_HINTS: dict[str, str] = {
     "saved-searches-live-only": (
         "Gespeicherte Suchen stehen nicht im Index. Mit source='live' aus dem geoeffneten Projekt abfragen."
     ),
+    "extension-outdated": "Eine neuere Version der Erweiterung hat die Verbindung schon übernommen. Schliesse dieses ältere "
+                          "Chatfenster oder installiere die neuere Erweiterung. Es wurde nichts geändert.",
     "original-writes-confirmation-required": (
         "Die Einrichtung oder der Wechsel auf CloudOriginalWrites und ein Projektwechsel im Original-Schreibmodus erfordern eine "
         "ausdrueckliche Bestaetigung (confirm_original_writes=true) erst nach bestandener Testabnahme."

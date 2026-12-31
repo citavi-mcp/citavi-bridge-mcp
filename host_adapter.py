@@ -887,8 +887,7 @@ _NEXT_STEP = {
     "setup-busy": "Ein anderes Chatfenster richtet die Verbindung gerade ein oder aktualisiert sie. Warte, bis es fertig ist, "
                   "und rufe das Werkzeug dann erneut auf.",
     "blocked": "Die Verbindung liess sich nicht prüfen. Rufe setup_status auf.",
-    "extension_outdated": "Die Verbindung stammt von einer neueren Version als diese Erweiterung. Installiere die neuere "
-                          "Erweiterung oder beende dieses ältere Chatfenster. Es wird nichts geändert und nichts zurückgestuft.",
+    "extension_outdated": hint_for_code("extension-outdated"),
 }
 
 

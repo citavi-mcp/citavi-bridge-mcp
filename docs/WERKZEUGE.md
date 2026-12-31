@@ -22,7 +22,7 @@ Die Tabellen nennen die technisch erforderlichen Argumente und die optionalen Na
 
 | Werkzeug | Zweck | Pflicht | Optional |
 | --- | --- | --- | --- |
-| `bridge_status` | Projekt, Verbindungszustand und lokale Freigaben prüfen. Bei einem Neuabgleich stehen Phase, Dauer und Ergebnis unter data.rebaseline_job. PDF-Schalter unter control.pdf_read_gate_available und control.pdf_read_allowed. | – | `verbose` |
+| `bridge_status` | Projekt, Verbindungszustand und lokale Freigaben prüfen. Bei einem Neuabgleich stehen Phase, Dauer und Ergebnis unter data.rebaseline_job. PDF-Schalter unter control.pdf_read_allowed. Genannt wird nur, was nötig oder ungewöhnlich ist, mit verbose=true alles. | – | `verbose` |
 | `list_references` | Titel seitenweise direkt aus Citavi lesen. | – | `offset`, `limit` |
 | `get_field` | Ein freigegebenes Feld eines Titels abrufen. | `reference_id`, `field` | – |
 | `export_snapshot` | Den aktuellen Projektstand als private XML-Datei exportieren. | – | `name` |
@@ -32,7 +32,7 @@ Die Tabellen nennen die technisch erforderlichen Argumente und die optionalen Na
 
 | Werkzeug | Zweck | Pflicht | Optional |
 | --- | --- | --- | --- |
-| `sync_index` | Lokalen Suchindex aus einem Snapshot aktualisieren. Bestätigt das geschriebene Indexschema. | – | `snapshot_path` |
+| `sync_index` | Lokalen Suchindex aus einem Snapshot aktualisieren. Meldet, wenn das Indexschema nicht passt. | – | `snapshot_path` |
 | `index_status` | Alter und Schema des Literaturindex prüfen. Bei älterem Schema sync_index aufrufen. | – | – |
 
 ## Titel und Austausch · search
@@ -78,7 +78,7 @@ Die Tabellen nennen die technisch erforderlichen Argumente und die optionalen Na
 
 | Werkzeug | Zweck | Pflicht | Optional |
 | --- | --- | --- | --- |
-| `list_attachments` | Metadaten zu Anhängen des Titels und gegebenenfalls seines Elternwerks lesen. | `reference_id` | `allow_linked` |
+| `list_attachments` | Metadaten zu Anhängen eines Titels und gegebenenfalls seines Elternwerks lesen, mit reference_ids für bis zu 50 Titel in einem Aufruf. | – | `reference_id`, `reference_ids`, `allow_linked` |
 | `export_attachment` | Anhang als Datei ausgeben. Erfordert PDF-Freigabe auch bei anderen Dateitypen. | `reference_id`, `location_id` | `name`, `trigger_cache`, `allow_linked` |
 | `build_pdf_index` | Mit PDF-Freigabe lokalen Klartextindex in Etappen aufbauen. Bei more=true fortsetzen. Nach more=false verbleibende Fehler prüfen und bei Bedarf erneut aufrufen. retry_remaining zählt ausstehende Wiederholungen. OCR-Kandidaten und fehlende Anhänge prüfen. | – | `max_pages` |
 | `search_all_pdfs` | Indexierte Seiten durchsuchen. phrase sucht eine Wortfolge, prefix den letzten Wortanfang. Offline nur mit gesonderter Freigabe. | `query` | `phrase`, `prefix`, `title`, `reference_type`, `limit`, `offset`, `offline` |
@@ -97,7 +97,7 @@ Die Tabellen nennen die technisch erforderlichen Argumente und die optionalen Na
 | --- | --- | --- | --- |
 | `make_change` | Eine Änderung in einem Schritt planen, anwenden und speichern. operation und arguments wie bei prepare_change. | `operation`, `arguments` | – |
 | `prepare_change` | Eine Änderung planen, ohne etwas zu ändern. operation nennt eine der Operationen unten, arguments deren Argumente. | `operation`, `arguments` | – |
-| `describe_write_schemas` | Ohne `operation` zulässige Operationen und Feldnamen nachschlagen, mit `operation` Schema und Beispiel dieser einen Operation. | – | `operation` |
+| `describe_write_schemas` | Ohne `operation` zulässige Operationen und Feldnamen nachschlagen, mit `operation` Aufruf oder Beispiel, Schema und Regeln dieser einen Operation. | – | `operation` |
 | `run_pdf_import_batch` | Führt bis zu zehn Importe jeweils mit eigener Anwendung und Speicherung aus. Bei `confirmation=each-plan` zeigt das Brückenfenster alle gemeinsam und fragt einmal. Bei Fehlern den Bericht prüfen. | `items` | `archive_evidence_path` |
 | `prepare_remove_attachment` | Gezieltes Entfernen eines Anhangs mit expliziter Bestätigung vorbereiten. | `reference_id`, `location_id`, `expected_uri`, `confirm_delete` | `expected_sha256`, `name` |
 

@@ -112,7 +112,6 @@ class BatchContract(unittest.IsolatedAsyncioTestCase):
         schema = await describe(operation=TOOL)
         self.assertNotIn(TOOL, ALLOWED_PLAN_OPERATIONS)
         self.assertEqual(schema["operation"], TOOL)
-        self.assertEqual(schema["allowed_item_keys"], ALLOWED)
         self.assertEqual(schema["item_schema"]["required"], ["reference_type"])
         self.assertFalse(schema["item_schema"]["additionalProperties"])
         self.assertEqual(sorted(schema["item_schema"]["properties"]), ALLOWED)

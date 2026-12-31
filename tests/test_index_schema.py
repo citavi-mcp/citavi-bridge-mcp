@@ -30,12 +30,15 @@ class IndexSchema(unittest.IsolatedAsyncioTestCase):
         result = await client.call_tool(name, {})
         self.assertFalse(result.is_error, result.structured_content)
         control = result.structured_content["control"]
-        self.assertIs(control["index_present"], present)
-        self.assertIs(control["index_stale"], stale)
-        for fields in [control] if name == "bridge_status" else [control, result.structured_content["data"]]:
+        self.assertIs(control.get("index_present", True), present)
+        self.assertIs(control.get("index_stale"), stale)
+        # An index that fits needs no explanation, except in the tool that is about nothing else.
+        for fields in ([control] if version != 5 else []) + ([result.structured_content["data"]] if name == "index_status" else []):
             self.assertEqual(fields["index_schema_version"], version)
             self.assertEqual(fields["index_expected_schema_version"], 5)
             self.assertIs(fields["index_schema_current"], version == 5)
+        if version == 5:
+            self.assertFalse({"index_present", "index_schema_version", "index_schema_current", "index_stale_warning"} & set(control))
         return control
 
     async def test_missing_sync_and_legacy_upgrade(self):

@@ -113,6 +113,12 @@ def newer_release(machine: dict) -> bool:
     return folder is not None and own is not None and folder > own
 
 
+def _refuse_newer_folder(machine: dict) -> None:
+    """A server that still runs an older release must not put its own macro and environment back into the folder."""
+    if newer_release(machine):
+        raise BridgeError("extension-outdated")
+
+
 def _upper_like_dotnet(text: str) -> str:
     """String.ToUpperInvariant. str.upper differs for some letters in folder names, such as ß, µ and the dotless ı."""
     size = len(text.encode("utf-16-le")) // 2
@@ -918,6 +924,7 @@ def rebind(
                 raise
         if pre_prev is not _unread:
             pre_prev_mode = _validate_previous_machine(pre_prev)
+            _refuse_newer_folder(pre_prev)
             if pre_prev_mode in LOCAL_MODES:
                 raise ValueError("Use a separate connection for a different project")
             pre_target_mode = pre_prev_mode if write_mode is None else write_mode
@@ -946,6 +953,7 @@ def rebind(
                 raise ValueError("Existing machine.json required for rebind; use initialize for a new connection")
             previous = strict_json(read_bytes(old, 64 * 1024))
             prev_mode = _validate_previous_machine(previous)
+            _refuse_newer_folder(previous)  # Another chat may have updated the folder since the first look.
 
             if prev_mode in LOCAL_MODES:
                 raise ValueError("Use a separate connection for a different project")

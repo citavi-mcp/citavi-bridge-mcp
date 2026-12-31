@@ -37,7 +37,7 @@ SOFTWARE.
 public static class CitaviMacro
 {
     public const string ImplementationVersion = "10.1-rc15";
-    public const string BridgeVersion = "1.4.1";
+    public const string BridgeVersion = "1.4.2";
     public const string Root = {{BRIDGE_ROOT_LITERAL}};
     public const string AllowedPath = {{PROJECT_PATH_LITERAL}};
     public const string AllowedName = {{PROJECT_NAME_LITERAL}};
@@ -2054,8 +2054,10 @@ public static class CloudPolicy {
 public static class CitaviPdfImport
 {
     static readonly string[] Fields={"Title","Subtitle","TitleSupplement","Year","Date","Edition","PageRange","PageCount","PlaceOfPublication","Isbn","Doi","Volume","Number","Notes","OnlineAddress","AccessDate","Date2","LanguageCode"};
+    // SHA-256 asks for 4 KB at a time. With a larger buffer an archive of several hundred megabytes takes a third of the time.
+    internal const int HashBuffer=65536;
     public static string Hash(string path) {
-        using(var sha=System.Security.Cryptography.SHA256.Create())using(var file=System.IO.File.OpenRead(path))
+        using(var sha=System.Security.Cryptography.SHA256.Create())using(var file=new System.IO.FileStream(path,System.IO.FileMode.Open,System.IO.FileAccess.Read,System.IO.FileShare.Read,HashBuffer))
             return System.BitConverter.ToString(sha.ComputeHash(file)).Replace("-","").ToLowerInvariant();
     }
     static string N(string s) {return (s??"").Normalize().Trim();}
@@ -2949,10 +2951,27 @@ public sealed class CloudWriteSafety {
         if(PlanId=="")return;
         string p=Path.Combine(directory,"safety-plan.xml");
         string expectedSha=S.GetAttribute("planFileSha256");
-        if(!File.Exists(p)||CitaviPdfImport.Hash(p)!=expectedSha)throw new InvalidOperationException("Letzter Planstand fehlt oder wurde veraendert; nur Lesen erlaubt.");
-        var doc=CitaviMacro.LoadXml(p);var e=doc.DocumentElement;
-        if(e.Name!="comparisonPlan"||e.GetAttribute("id")!=PlanId||e.GetAttribute("projectKey")!=key||e.GetAttribute("projectPath")!=projectPath||e.SelectNodes("CitaviExchangeData").Count!=1)throw new InvalidOperationException("Planbindung stimmt nicht.");
+        if(!File.Exists(p)||CitaviPdfImport.Hash(p)!=expectedSha)throw new InvalidOperationException(ChangedPlan);
+        if(readPlanSha!=expectedSha||readPlanId!=PlanId){
+            var e=ReadPlan().DocumentElement;
+            if(e.Name!="comparisonPlan"||e.GetAttribute("id")!=PlanId||e.GetAttribute("projectKey")!=key||e.GetAttribute("projectPath")!=projectPath||e.SelectNodes("CitaviExchangeData").Count!=1)throw new InvalidOperationException("Planbindung stimmt nicht.");
+            readPlanSha=expectedSha;readPlanId=PlanId;readSnapshotHash="";
+        }
         VerifyCommittedEvidenceFiles(expectedSha,false,inSession);
+    }
+    const string ChangedPlan="Letzter Planstand fehlt oder wurde veraendert; nur Lesen erlaubt.";
+    // This check runs before every single change. The bytes of the stored plan are hashed each time. What they say cannot
+    // change while their hash stays the same, so the plan of several megabytes is read only once.
+    string readPlanSha="",readPlanId="",readSnapshotHash="";
+    XmlDocument ReadPlan(){
+        byte[] bytes=File.ReadAllBytes(Path.Combine(directory,"safety-plan.xml"));
+        if(BytesHash(bytes)!=S.GetAttribute("planFileSha256"))throw new InvalidOperationException(ChangedPlan);
+        return CitaviMacro.LoadXmlBytes(bytes);
+    }
+    // Only after ValidatePlan.
+    string CheckpointHash(){
+        if(readSnapshotHash=="")readSnapshotHash=SnapshotHash((XmlElement)ReadPlan().DocumentElement.SelectSingleNode("CitaviExchangeData"));
+        return readSnapshotHash;
     }
     void Save(){S.SetAttribute("updatedUtc",DateTime.UtcNow.ToString("o"));Store();}
     void Store(){CitaviMacro.AtomicSave(state,statePath);stateHash=CitaviPdfImport.Hash(statePath);}
@@ -3382,10 +3401,11 @@ public sealed class CloudWriteSafety {
         if(PlanId!=""&&(S.GetAttribute("pendingCommitPlanId")==PlanId||S.GetAttribute("preCommitPlanId")==PlanId))RecoverPendingPlanCommit(true);
         ValidatePlan();if(PlanId=="")throw new InvalidOperationException("Letzter gepruefter Planstand fehlt.");
         string planFile=Path.Combine(directory,"safety-plan.xml");
-        var p=CitaviMacro.LoadXml(planFile);
-        var expected=(XmlElement)p.DocumentElement.SelectSingleNode("CitaviExchangeData");
         var actual=current.DocumentElement;
-        bool identical=SnapshotHash(expected)==SnapshotHash(actual);
+        bool identical=CheckpointHash()==SnapshotHash(actual);
+        // Only a difference needs the plan itself.
+        var p=identical?null:ReadPlan();
+        var expected=identical?null:(XmlElement)p.DocumentElement.SelectSingleNode("CitaviExchangeData");
         bool revisionOnly=!identical&&allowCloudRevisionAdvance&&SameAfterCloudRevisionAdvance(expected,actual);
         bool saveCommitOnly=!identical&&!revisionOnly&&SameAfterCloudSaveCommit(expected,actual,duringSaveCompleted);
         // Citavi loads cover and cache data only when it needs them. That alone is no change to the project.
@@ -3857,13 +3877,15 @@ public sealed class CloudWriteSafety {
     public void RequireSnapshot(XmlDocument current){RequireMutation();Compare(current);}
     internal void RequireSaveSnapshot(XmlDocument current){RequireMutation();Compare(current,true,false);}
     // Reads only. A comparison writes its result into the state, which must not happen before the answer.
-    internal bool StandsAtCheckpoint(XmlDocument current){return SnapshotHash(StoredCheckpointSnapshot())==SnapshotHash(current.DocumentElement);}
+    internal bool StandsAtCheckpoint(XmlDocument current){RequireCheckpoint();return CheckpointHash()==SnapshotHash(current.DocumentElement);}
     internal XmlElement StoredCheckpointSnapshot(){
+        RequireCheckpoint();
+        return (XmlElement)ReadPlan().DocumentElement.SelectSingleNode("CitaviExchangeData");
+    }
+    void RequireCheckpoint(){
         RequireState();
         ValidatePlan();
         if(PlanId=="")throw new InvalidOperationException("Letzter gepruefter Planstand fehlt.");
-        var p=CitaviMacro.LoadXml(Path.Combine(directory,"safety-plan.xml"));
-        return (XmlElement)p.DocumentElement.SelectSingleNode("CitaviExchangeData");
     }
     string AttemptFile(string id){Guid parsed;if(!Guid.TryParseExact(id,"N",out parsed))throw new InvalidOperationException("Plan-ID ungueltig.");return Path.Combine(directory,"write-"+id+".xml");}
     public XmlElement FindCompletedAttemptByPlanHash(string planSha256){
@@ -15224,7 +15246,7 @@ public static class CitaviWritePlans {
             throw new InvalidOperationException("Gepruefter passender Archivbeleg fehlt.");
         RequireArchiveFreshness(proof,now,isBeginSave);
         string path=CloudAttachmentUpload.LocalPath(proof.GetAttribute("archivePath"),"archive");
-        var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read);
+        var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,CitaviPdfImport.HashBuffer);
         try{
             using(var hash=System.Security.Cryptography.SHA256.Create())if(BitConverter.ToString(hash.ComputeHash(stream)).Replace("-","").ToLowerInvariant()!=proof.GetAttribute("archiveSha256"))throw new InvalidOperationException("Archivdatei stimmt nicht mit Pruefbeleg ueberein.");
             return stream;
@@ -15239,7 +15261,7 @@ public static class CitaviWritePlans {
         RequireArchiveFreshness(proof,now,isBeginSave);
         XmlElement contentSnap=archiveContentSnapshot??expectedSnapshot;
         var expected=ReferenceIds(contentSnap);var actual=new HashSet<string>(proof.SelectNodes("references/reference").Cast<XmlElement>().Select(x=>x.GetAttribute("id")),StringComparer.Ordinal);int count;if(!Int32.TryParse(proof.GetAttribute("referenceCount"),System.Globalization.NumberStyles.Integer,System.Globalization.CultureInfo.InvariantCulture,out count)||count!=expected.Count||actual.Count!=count||proof.SelectNodes("references/reference").Count!=count||!actual.SetEquals(expected))throw new InvalidOperationException("Archiv-Titelzahl oder IDs abweichend.");
-        string path=CloudAttachmentUpload.LocalPath(proof.GetAttribute("archivePath"),"archive");var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read);
+        string path=CloudAttachmentUpload.LocalPath(proof.GetAttribute("archivePath"),"archive");var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,CitaviPdfImport.HashBuffer);
         try{
             using(var hash=System.Security.Cryptography.SHA256.Create())if(BitConverter.ToString(hash.ComputeHash(stream)).Replace("-","").ToLowerInvariant()!=proof.GetAttribute("archiveSha256"))throw new InvalidOperationException("Archivdatei stimmt nicht mit Pruefbeleg ueberein.");
             VerifyArchiveZipSqlite(stream,proof,plan,contentSnap,now,runtimeRoot);

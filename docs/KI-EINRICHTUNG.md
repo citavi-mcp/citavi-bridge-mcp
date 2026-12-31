@@ -2,7 +2,7 @@
 
 > **Inoffizielle Erweiterung** · Citavi Bridge wird unabhängig von Lumivero entwickelt. Es besteht keine Partnerschaft mit dem Hersteller von Citavi. Eine offizielle Unterstützung oder Empfehlung durch Lumivero liegt nicht vor.
 
-**Citavi Bridge 1.4.1 · Citavi 7.5 für Windows · Juristische Forschung**
+**Citavi Bridge 1.4.2 · Citavi 7.5 für Windows · Juristische Forschung**
 
 «Habe ich beim Basler Kommentar zum ZGB überall Jahr und Auflage eingetragen?» Für eine solche Prüfliste reichen die Literaturangaben. Beginne mit einem unkritischen Beispielprojekt. Die Brücke lässt Änderungen und PDF-Inhalte zunächst gesperrt.
 
@@ -76,7 +76,7 @@ Richte für den Schreibbetrieb einen **separaten neuen Verbindungsordner** ein. 
 
 ## Ist der Literaturindex aktuell?
 
-Frage die KI nach `index_status`. Die Brücke zeigt das vorhandene Schema (`index_schema_version`), das erwartete Schema (`index_expected_schema_version`) und die Übereinstimmung (`index_schema_current`). Dieselben Angaben stehen in `bridge_status` und im Ergebnis von `sync_index`.
+Frage die KI nach `index_status`. Die Brücke zeigt das vorhandene Schema (`index_schema_version`), das erwartete Schema (`index_expected_schema_version`) und die Übereinstimmung (`index_schema_current`). `bridge_status` und `sync_index` nennen sie, wenn das Schema nicht passt, `bridge_status` mit `verbose=true` immer.
 
 Bei Schema 4 und erwartetem Schema 5 bitte die KI um `sync_index`. Dafür muss die Brücke verbunden sein. Danach sollten beide Werte 5 und `index_schema_current` wahr sein. Ein passendes Schema kann trotzdem alte Titeldaten enthalten. `index_stale` berücksichtigt auch das Alter. Bei einem neueren Schema prüfe zuerst die installierte Erweiterung.
 
@@ -94,7 +94,7 @@ Bei `running` ist der Auftrag gestartet und nennt unter `data.archives_to_prune_
 4. Nach `setup_update` sind alle Werkzeuge im selben Chat benutzbar, auch in weiteren offenen Chatfenstern beim nächsten Aufruf. Solange noch ein Schreib- oder Speicherauftrag, ein Neuabgleich oder eine Sicherung läuft, lehnt `setup_update` ab und nennt den Grund. Meldet es eine gesperrte Datei, schliesse das andere Programm und wiederhole den Schritt; die bisherige Umgebung bleibt benutzbar.
 5. Prüfe `bridge_status` und **Verbunden**. Bei abweichenden Versionen zuerst beide Komponenten abgleichen. Bei einer Sperre kein zweites Apply auslösen. `Diagnose kopieren` liefert nur den technischen Zustand. Prüfe vor dem Weitergeben trotzdem den kopierten Text.
 
-[Werkzeuge](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.4.1/docs/WERKZEUGE.md) · [Freigaben](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.4.1/docs/ZUGRIFF.md)
+[Werkzeuge](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.4.2/docs/WERKZEUGE.md) · [Freigaben](https://github.com/citavi-mcp/citavi-bridge-mcp/blob/v1.4.2/docs/ZUGRIFF.md)
 
 ## Optional im Add-on · In Citavi weiterarbeiten
 

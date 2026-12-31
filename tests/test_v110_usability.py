@@ -72,7 +72,7 @@ class UnknownToolset(ConnectionCase):
                     for name in ("setup_status", "bridge_status"):
                         control = (await client.call_tool(name, {})).structured_content["control"]
                         self.assertEqual(control.get("toolsets_warning"), UNKNOWN_TOOLSET_WARNING if warned else None)
-                        self.assertEqual(control["adapter_read_only"], warned)
+                        self.assertEqual(control.get("adapter_read_only", False), warned)
             self.assertEqual(UNKNOWN_TOOLSET_WARNING in log.getvalue(), warned)
 
     async def test_guided_setup_says_so_too(self):

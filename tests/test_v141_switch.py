@@ -148,11 +148,11 @@ class Switch(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(refused["control"]["code"], "setup-required", refused)
             done = await self.call(client, "setup_update")
             self.assertEqual(done["control"]["outcome"], "success", done)
-            self.assertIs(done["control"]["reload_required"], False)
+            self.assertNotIn("reload_required", done["control"])
             self.assertNotIn("neu laden", json.dumps(done, ensure_ascii=False))
             self.assertEqual((await self.call(client, "index_status"))["control"]["outcome"], "success")
             self.connect_citavi()
-            status = await self.call(client, "bridge_status")
+            status = await self.call(client, "bridge_status", verbose=True)
             self.assertEqual(status["control"]["outcome"], "success", status)
             self.assertIs(status["control"]["reload_recommended"], False)
             self.assertIs(status["control"]["setup_mode"], False)
@@ -160,7 +160,7 @@ class Switch(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(titles["control"]["outcome"], "success", titles)
             after = await self.call(client, "setup_status")
             self.assertEqual(after["control"]["setup_state"], "ready")
-            self.assertIs(after["control"]["reload_required"], False)
+            self.assertNotIn("reload_required", after["control"])
 
     async def test_every_operating_tool_refuses_before_set_up_and_touches_nothing(self):
         for state in ("update_required", "needs_initialization"):
@@ -313,6 +313,20 @@ class Switch(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(refused["setup_state"], "extension_outdated", refused)
             await self.call(client, "setup_rebind", cloud_id=CLOUD_ID, project_name="Anderes")
         self.assertEqual((self.connection / "machine.json").read_text(encoding="utf-8"), newer)
+
+    async def test_a_server_already_in_operation_does_not_take_a_newer_folder_back(self):
+        """It has passed the check at its start, and the folder moved on to a later release after that."""
+        self.folder_from_1_4_0()
+        async with asyncio.timeout(60), self.client() as client:
+            self.assertEqual((await self.call(client, "setup_update"))["control"]["outcome"], "success")
+            machine = json.loads((self.connection / "machine.json").read_text(encoding="utf-8"))
+            (self.connection / "machine.json").write_text(
+                json.dumps({**machine, "kit_id": "9" * 64, "kit_version": "99.0.0"}), encoding="utf-8")
+            before = tree(self.connection)
+            refused = await self.call(client, "setup_rebind", cloud_id=CLOUD_ID, project_name="Anderes")
+            self.assertEqual(refused["control"]["outcome"], "rejected-before-publication", refused)
+            self.assertEqual(refused["control"]["code"], "extension-outdated", refused)
+            self.assertEqual(before, tree(self.connection))
 
     async def test_no_writing_tool_reaches_citavi_without_an_authorized_mode(self):
         from citavi_bridge_mcp.server import OPERATION_TOOLS, _TOOL_ARG_SPECS, folded_tools

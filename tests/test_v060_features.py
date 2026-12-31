@@ -975,8 +975,19 @@ class TestV060WordAndIndex(unittest.TestCase):
                     encoding="utf-8",
                 )
                 os.utime(p, (now_ts + i, now_ts + i))
+            # Each start looks like a plan, but the file is broken. It stays and takes no complete plan's place, however new it is.
+            start = f'<writePlan projectKey="{fixture.config.project_key}" projectPath="{fixture.config.project_path}">'
+            broken = {out_dir / "broken-cut.xml": start + "<before>", out_dir / "broken-dtd.xml": "<!DOCTYPE writePlan>" + start + "</writePlan>",
+                      out_dir / "broken-inside.xml": start + "<before></writePlan>"}
+            for path, text in broken.items():
+                path.write_text(text, encoding="utf-8")
+                late = path.name != "broken-inside.xml"  # Found only by reading it completely, so it is tested as an old file.
+                os.utime(path, (now_ts + 99, now_ts + 99) if late else (now_ts - 1, now_ts - 1))
             pruned = transport._prune_old_session_plans(keep_latest=8)
             self.assertEqual(pruned, 3)
+            for path in broken:
+                self.assertTrue(path.exists(), path.name)
+                path.unlink()
             self.assertTrue(keep_non_plan.exists())
             self.assertTrue(keep_false_pos.exists())
             self.assertTrue(keep_foreign.exists())

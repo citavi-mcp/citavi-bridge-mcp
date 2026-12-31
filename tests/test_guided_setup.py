@@ -195,12 +195,13 @@ class GuidedSetupTests(unittest.IsolatedAsyncioTestCase):
             th = threading.Thread(target=responder, daemon=True)
             th.start()
             try:
-                bs_ok = await client.call_tool("bridge_status", {})
+                bs_ok = await client.call_tool("bridge_status", {"verbose": True})
                 self.assertFalse(bs_ok.is_error, bs_ok.content)
                 self.assertEqual(bs_ok.structured_content["control"]["outcome"], "success")
                 self.assertFalse(bs_ok.structured_content["control"]["reload_recommended"])
-                done = (await client.call_tool("setup_status", {})).structured_content["data"]["checklist"]
+                done = (await client.call_tool("setup_status", {"verbose": True})).structured_content["data"]["checklist"]
                 self.assertEqual([step["done"] for step in done], [True] * 4)
+                self.assertNotIn("checklist", (await client.call_tool("setup_status", {})).structured_content["data"])
                 guide = conn / "KURZANLEITUNG.md"
                 self.assertIn("Ganze Sitzung", guide.read_text(encoding="utf-8-sig"))
                 guide.write_text("Meine Notizen", encoding="utf-8")
@@ -233,7 +234,8 @@ class GuidedSetupTests(unittest.IsolatedAsyncioTestCase):
             info = (await client_upd.call_tool("setup_status", {})).structured_content
             self.assertIn("Verbindung " + m_ready["kit_version"], " ".join(info["data"]["next_steps"]))
             upd_res = await client_upd.call_tool("setup_update", {})
-            self.assertFalse(upd_res.structured_content["data"]["checklist"][-1]["done"])
+            self.assertEqual([step["step"] for step in upd_res.structured_content["data"]["checklist"]],
+                             ["Citavi-Projekt gefunden", "Erster Lesetest bestanden"])
             self.assertEqual(guide.read_text(encoding="utf-8"), "Meine Notizen")
             self.assertFalse(upd_res.is_error, upd_res.content)
             self.assertEqual(upd_res.structured_content["control"]["setup_state"], "ready")

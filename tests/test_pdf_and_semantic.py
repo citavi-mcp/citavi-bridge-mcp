@@ -150,7 +150,8 @@ class PdfAndSemanticToolsetTests(unittest.IsolatedAsyncioTestCase):
             res = await client.call_tool("semantic_search", {"query": "Verfassung Datenschutz", "scope": "all", "limit": 5})
             self.assertFalse(res.is_error)
             self.assertEqual(res.structured_content["control"]["readScope"], "local-sqlite-index")
-            self.assertEqual(res.structured_content["control"]["data_freshness"], "snapshot-index-not-live")
+            self.assertIn("index_age_seconds", res.structured_content["control"])
+            self.assertNotIn("data_freshness", res.structured_content["control"])  # readScope says it.
             self.assertNotIn("session", res.structured_content["control"])
             ids = [m["id"] for m in res.structured_content["data"]["matches"]]
             self.assertTrue(R1 in ids or KI1 in ids)

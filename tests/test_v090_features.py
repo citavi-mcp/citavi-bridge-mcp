@@ -90,7 +90,7 @@ class NewTools(unittest.IsolatedAsyncioTestCase):
                                    write_provider=lambda: (Writer(), {"session": fx.config.session}))
             async with Client(server) as client:
                 schema = await client.call_tool("describe_write_schemas", {"operation": "create-person"})
-                self.assertIn("FirstName", schema.structured_content["data"]["example_proposal_xml"])
+                self.assertIn("first_name", schema.structured_content["data"]["call"]["arguments_schema"]["properties"])
                 for name, args in (("prepare_create_person", {"first_name": "Ada", "last_name": "Müller"}),
                                    ("prepare_attach_epub", {"existing_id": ID, "reference_type": "Thesis",
                                                             "epub_path": str(fx.inputs / "Test.epub"),

@@ -204,9 +204,8 @@ class ServerTypeChanges(unittest.IsolatedAsyncioTestCase):
                 data = schema.structured_content["data"]
                 self.assertEqual(data["batch"]["maxItems"], 25)
                 self.assertEqual(data["example"], EXAMPLE)
-                self.assertIn("Thesis", data["import_reference_types"])
-                self.assertIn("Thesis", data["new_reference_types"])
-                self.assertIn("NewspaperArticle", data["new_reference_types"])
+                self.assertIn("Thesis", data["allowed_pairs"]["Book"])
+                self.assertFalse({"new_reference_types", "editable_fields", "example_proposal_xml", "composite_step_schema"} & set(data))
                 self.assertEqual(data["max_field_changes"], 50)
                 for name, args in (("prepare_change_reference_type", EXAMPLE),
                                    ("prepare_change_reference_type_batch", {"items": [EXAMPLE]})):

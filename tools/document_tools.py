@@ -26,13 +26,13 @@ Der laufende Host zeigt standardmässig neun Werkzeuge, mit `all-readonly` insge
 
 Die Tabellen nennen die technisch erforderlichen Argumente und die optionalen Namen. Je nach Operation sind weitere Kombinationen nötig. Das aktuelle Eingabeschema liefert der MCP-Client. Für Sammelaufträge hilft beispielsweise `describe_write_schemas(operation="run_pdf_import_batch")`."""
 TOOLS = """Verbindung und Projekt · core
-bridge_status|Projekt, Verbindungszustand und lokale Freigaben prüfen. Bei einem Neuabgleich stehen Phase, Dauer und Ergebnis unter data.rebaseline_job. PDF-Schalter unter control.pdf_read_gate_available und control.pdf_read_allowed.
+bridge_status|Projekt, Verbindungszustand und lokale Freigaben prüfen. Bei einem Neuabgleich stehen Phase, Dauer und Ergebnis unter data.rebaseline_job. PDF-Schalter unter control.pdf_read_allowed. Genannt wird nur, was nötig oder ungewöhnlich ist, mit verbose=true alles.
 list_references|Titel seitenweise direkt aus Citavi lesen.
 get_field|Ein freigegebenes Feld eines Titels abrufen.
 export_snapshot|Den aktuellen Projektstand als private XML-Datei exportieren.
 plan_word_chapters|Kapitel aus einer DOCX mit Profil und Projektstand abgleichen.
 Lokaler Index · search, knowledge, analysis oder semantic
-sync_index|Lokalen Suchindex aus einem Snapshot aktualisieren. Bestätigt das geschriebene Indexschema.
+sync_index|Lokalen Suchindex aus einem Snapshot aktualisieren. Meldet, wenn das Indexschema nicht passt.
 index_status|Alter und Schema des Literaturindex prüfen. Bei älterem Schema sync_index aufrufen.
 Titel und Austausch · search
 search_references|Im Index nach Titeln und bibliografischen Angaben suchen.
@@ -62,7 +62,7 @@ get_citation_style|Aktiven und geladene Zitationsstile abfragen.
 render_bibliography|1–50 Titel als einzelne Literaturangaben mit geladenem Stil prüfen. Zeigt Kursivschrift, Kapitälchen und vom SDK gemeldete Stilfehler. Keine Ausführung eigener Stilmakros.
 lookup_identifier|Bibliografische Angaben zu einer Kennung nachschlagen. Kann externe Dienste ansprechen.
 Anhänge und Volltext · pdf
-list_attachments|Metadaten zu Anhängen des Titels und gegebenenfalls seines Elternwerks lesen.
+list_attachments|Metadaten zu Anhängen eines Titels und gegebenenfalls seines Elternwerks lesen, mit reference_ids für bis zu 50 Titel in einem Aufruf.
 export_attachment|Anhang als Datei ausgeben. Erfordert PDF-Freigabe auch bei anderen Dateitypen.
 build_pdf_index|Mit PDF-Freigabe lokalen Klartextindex in Etappen aufbauen. Bei more=true fortsetzen. Nach more=false verbleibende Fehler prüfen und bei Bedarf erneut aufrufen. retry_remaining zählt ausstehende Wiederholungen. OCR-Kandidaten und fehlende Anhänge prüfen.
 search_all_pdfs|Indexierte Seiten durchsuchen. phrase sucht eine Wortfolge, prefix den letzten Wortanfang. Offline nur mit gesonderter Freigabe.
@@ -73,7 +73,7 @@ semantic_search|Ähnliche Inhalte im lokalen Index finden.
 Planen und importieren · write
 make_change|Eine Änderung in einem Schritt planen, anwenden und speichern. operation und arguments wie bei prepare_change.
 prepare_change|Eine Änderung planen, ohne etwas zu ändern. operation nennt eine der Operationen unten, arguments deren Argumente.
-describe_write_schemas|Ohne `operation` zulässige Operationen und Feldnamen nachschlagen, mit `operation` Schema und Beispiel dieser einen Operation.
+describe_write_schemas|Ohne `operation` zulässige Operationen und Feldnamen nachschlagen, mit `operation` Aufruf oder Beispiel, Schema und Regeln dieser einen Operation.
 run_pdf_import_batch|Führt bis zu zehn Importe jeweils mit eigener Anwendung und Speicherung aus. Bei `confirmation=each-plan` zeigt das Brückenfenster alle gemeinsam und fragt einmal. Bei Fehlern den Bericht prüfen.
 prepare_remove_attachment|Gezieltes Entfernen eines Anhangs mit expliziter Bestätigung vorbereiten.
 Operationen von make_change und prepare_change · Felder und Vorlagen

@@ -49,7 +49,9 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         response = await client.call_tool("bridge_status", {})
         self.assertFalse(response.is_error)
         from citavi_bridge_mcp import __version__
-        compact_ac = response.structured_content['control']['adapter_code']
+        self.assertNotIn('adapter_code', response.structured_content['control'])
+        refused = await client.call_tool("get_field", {"reference_id": "x", "field": "Title"})
+        compact_ac = refused.structured_content['control']['adapter_code']
         self.assertEqual(compact_ac['version'], __version__)
         self.assertRegex(compact_ac['sha256'], r'^[0-9a-f]{64}$')
         self.assertNotIn('modules', compact_ac)

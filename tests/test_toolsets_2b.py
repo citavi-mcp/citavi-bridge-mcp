@@ -260,8 +260,8 @@ class ServerToolset2bTests(unittest.IsolatedAsyncioTestCase):
             idx_st = await client.call_tool("index_status", {})
             self.assertFalse(idx_st.is_error)
             self.assertTrue(idx_st.structured_content["data"]["exists"])
-            self.assertIsNone(idx_st.structured_content["control"]["session"])
-            self.assertEqual(idx_st.structured_content["control"]["data_freshness"], "snapshot-index-not-live")
+            self.assertEqual(idx_st.structured_content["control"]["outcome"], "success")
+            self.assertNotIn("index_path", idx_st.structured_content["data"])
 
             sr = await client.call_tool("search_references", {"query": "Methodik"})
             self.assertFalse(sr.is_error)

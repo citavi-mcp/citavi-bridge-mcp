@@ -118,7 +118,7 @@ class Ap20ScenarioAndLoadTests(unittest.IsolatedAsyncioTestCase):
             s1 = "1" * 32
             self._activate_session(conn, fixture, s1, 1001, kit_id)
             fixture.start()
-            rb = await client.call_tool("bridge_status", {})
+            rb = await client.call_tool("bridge_status", {"verbose": True})
             self.assertFalse(rb.is_error, rb)
             self.assertEqual(rb.structured_content["control"]["session"], s1)
             self.assertNotIn("session_changed", rb.structured_content["control"])

@@ -2,6 +2,27 @@
 
 Zur Installation der aktuellen Version siehe die [Startseite](../README.md).
 
+## Neu in 1.4.2
+
+Diese Version ist mit automatischen Tests und den Citavi-Programmbibliotheken geprüft, aber noch nicht in einem laufenden Citavi. Probiere Änderungen zuerst mit einem Testprojekt aus.
+
+### Weniger Tokens
+
+- `bridge_status`, `index_status`, `sync_index`, `setup_status` und `setup_update` nennen nur noch, was der nächste Schritt braucht und was vom Üblichen abweicht. Ein ruhiger Verbindungsstatus ist dadurch rund ein Viertel so lang. `bridge_status` und `setup_status` nennen mit `verbose=true` weiterhin alles, und bei einem Fehler oder einem nötigen Vergleich steht ohnehin alles da.
+- `list_attachments` nimmt mit `reference_ids` bis zu 50 Titel in einem Aufruf. Titel, die es im Projekt nicht gibt, stehen einzeln in der Antwort und halten die übrigen nicht auf.
+- `get_reference_detail` lässt technische Citavi-Felder weg, etwa Textformate, das Sortierdatum und Benutzernamen. Etiketten stehen nur da, wenn sie gesetzt sind.
+- Die Erklärungen von `describe_write_schemas` sind zusammen rund ein Sechstel kürzer.
+
+### Schnelleres Schreiben
+
+- Die Brücke prüft vor jeder einzelnen Änderung weiterhin die Prüfsumme des gespeicherten Planstands. Solange sie gleich bleibt, liest sie die mehrere Megabyte grosse Datei nicht jedes Mal neu ein. Diese Prüfung dauert im Test noch 3 statt 48 Millisekunden.
+- Die Prüfsumme einer grossen Sicherung braucht rund ein Drittel der Zeit.
+- Nach jedem Plan räumt der Adapter alte Plandateien auf, ohne alle vollständig einzulesen.
+
+### Einrichtung
+
+- Auch `setup_rebind` lehnt einen Verbindungsordner ab, den eine neuere Erweiterung eingerichtet hat.
+
 ## Neu in 1.4.1
 
 Mit automatischen Tests geprüft und in Citavi 7.5.0.3 an einem echten Cloud-Projekt lesend erprobt: Verbindung nach dem Update ohne Neustart der Erweiterung aktualisieren, verbinden, Suchindex aufbauen, Stand vergleichen. Schreiben und Zurücknehmen sind mit 1.4.1 nicht in einem laufenden Citavi erprobt.

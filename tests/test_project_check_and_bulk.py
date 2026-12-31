@@ -301,7 +301,7 @@ class ProjectCheckAndBulkTests(unittest.IsolatedAsyncioTestCase):
             # Call 1: bridge_status (compact adapter_code, no module hashes)
             r1 = await client.call_tool("bridge_status", {})
             self.assertFalse(r1.is_error, r1.content)
-            self.assertNotIn("modules", r1.structured_content["control"]["adapter_code"])
+            self.assertNotIn("adapter_code", r1.structured_content["control"])
 
             # Call 2: check_project (auto-syncs index internally; zero export_snapshot needed!)
             r2 = await client.call_tool("check_project", {})

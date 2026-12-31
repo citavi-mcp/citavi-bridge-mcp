@@ -12,7 +12,8 @@ from fixtures import Fixture
 import test_write_transport as shared
 
 SOURCE = Path(__file__).resolve().parents[1] / "src/citavi_bridge_mcp"
-TRACE = {"request_id", "attempt_id", "session", "adapter_code", "write_mode", "index_snapshot_sha256"}
+TRACE = {"request_id", "attempt_id", "session", "adapter_code", "write_mode", "index_snapshot_sha256",
+         "data_freshness", "index_indexed_utc", "index_stale_warning"}
 ID = "00000000-0000-0000-0000-0000000000a1"
 
 
@@ -87,6 +88,84 @@ class Replies(unittest.TestCase):
             self.assertEqual(borrowed["fields"], {"YearResolved": "2024", "Evaluation": "Gut"})
         self.assertNotIn("empty_fields", self.reply("get_reference_detail", {"outcome": "success"}, {"id": ID, "fields": {}})["structuredContent"]["data"])
 
+    # What 1.4.1 answered with a connected project, nothing selected and an index of the day before yesterday.
+    QUIET = {"outcome": "success", "adapter_read_only": False, "remoteVerified": False, "readScope": "cloud-sdk-cache",
+             "request_id": "r", "attempt_id": "a", "session": "s", "bridge_release": "1.4.2", "bridge_writes_enabled": False,
+             "pdf_read_allowed": False, "pdf_read_gate_available": True, "sdk_dirty": False, "permanent_save_blocked": False,
+             "comparison_required": False, "initial_plan_binding": False, "archive_anchor_valid": True, "safety_plan_id": "p",
+             "active_plan_id": "p", "last_checkbox_reset_reason": "startup", "last_safety_reason": "plan-snapshot-mismatch",
+             "write_block_reason": "write-checkbox-disabled", "write_checkbox": False, "save_status": "unverified",
+             "sdk_dirty_is_save_confirmation": False, "project_may_contain_changes": False, "index_present": True,
+             "index_indexed_utc": "2026-12-29T16:11:10Z", "index_age_seconds": 140802, "index_stale": True,
+             "index_stale_warning": "alt", "index_schema_version": 5, "index_expected_schema_version": 5, "index_schema_current": True,
+             "safety_missing": False, "adapter_release": "1.4.2", "save_pending": False, "write_selected": False, "write_ready": False,
+             "next_step": "Schreiben erlauben.", "confirmation": "off", "citavi_version_tested": True, "write_mode": "CloudOriginalWrites",
+             "setup_mode": False, "reload_recommended": False, "adapter_code": {"version": "1.4.2", "sha256": "0" * 64}}
+    PROJECT = {"project_name": "P", "project_type": "DesktopCloud", "total": 756, "citavi_version": "7.5.0.3", "cloud_id": "c"}
+
+    def status(self, name="bridge_status", data=None, **changed):
+        return self.reply(name, {**self.QUIET, **changed}, self.PROJECT if data is None else data)["structuredContent"]
+
+    def test_a_quiet_status_names_only_what_the_next_step_needs(self):
+        short = self.status()
+        self.assertEqual(set(short["control"]), {
+            "outcome", "remoteVerified", "pdf_read_allowed", "comparison_required", "index_age_seconds", "index_stale", "save_pending",
+            "write_selected", "write_ready", "next_step", "confirmation", "write_mode"})
+        self.assertEqual(short["data"], {"project_name": "P", "project_type": "DesktopCloud", "total": 756})
+        self.assertLess(size(short), 520)
+
+    def test_whatever_is_unusual_stays_in_the_status(self):
+        unusual = {"adapter_read_only": True, "sdk_dirty": True, "archive_anchor_valid": False, "initial_plan_binding": True,
+                   "safety_missing": True, "last_checkbox_reset_reason": "mutation-failure", "write_block_reason": "cloud-offline",
+                   "save_status": "unknown", "project_may_contain_changes": True, "citavi_version_tested": False, "write_checkbox": True,
+                   "bridge_writes_enabled": True, "bridge_release": "1.4.1", "pdf_read_gate_available": False, "hint": "x",
+                   "index_present": False, "archive_state": "running", "live_status_pending": True, "a_field_of_tomorrow": 1}
+        for key, value in unusual.items():
+            with self.subTest(key):
+                self.assertEqual(self.status(**{key: value})["control"].get(key), value)
+        # 0 and 1 are no answers to a yes-or-no question.
+        self.assertEqual(self.status(sdk_dirty=0)["control"]["sdk_dirty"], 0)
+        old = self.status(index_schema_current=False, index_schema_version=4)["control"]
+        self.assertLessEqual({"index_stale_warning", "index_schema_version", "index_expected_schema_version"}, set(old))
+        self.assertEqual(self.status(session_changed=True, previous_session="q")["control"]["session"], "s")
+        self.assertEqual(self.status(citavi_version_tested=False)["data"]["citavi_version"], "7.5.0.3")
+        job = {**self.PROJECT, "rebaseline_job": {"state": "running"}, "archive": {"state": "running"}}
+        self.assertLessEqual({"rebaseline_job", "archive"}, set(self.status(data=job)["data"]))
+
+    def test_a_status_that_needs_a_decision_stays_complete(self):
+        for key in ("comparison_required", "permanent_save_blocked"):
+            self.assertEqual(self.status(**{key: True}), {"control": {**self.QUIET, key: True}, "data": self.PROJECT})
+        for state in ("needs_initialization", "update_required", "setup-busy"):
+            data = {"kit_id": "k", "supported_write_modes": ["readonly"], "checklist": [{"step": "x", "done": True, "action": ""}]}
+            self.assertEqual(self.status("setup_status", data, setup_state=state)["data"], data)
+
+    def test_a_ready_set_up_names_only_open_steps(self):
+        data = {"connection_dir": "C:\\x", "kit_id": "k", "macro_path": "C:\\x\\y", "project_name": "P", "cloud_id": "c",
+                "write_mode": "readonly", "active_server_write_mode": "readonly", "supported_write_modes": ["readonly"],
+                "checklist": [{"step": "A", "done": True, "action": ""}, {"step": "B", "done": False, "action": "Tu das."}]}
+        short = self.status("setup_status", data, setup_state="ready", code="x", configured_toolsets=["core"])
+        self.assertEqual(short["control"]["configured_toolsets"], ["core"])
+        self.assertEqual(short["data"], {"project_name": "P", "cloud_id": "c", "write_mode": "readonly",
+                                         "checklist": [{"step": "B", "action": "Tu das."}]})
+        self.assertEqual((short["control"]["setup_state"], short["control"]["code"]), ("ready", "x"))
+        done = {**data, "active_server_write_mode": "CloudTestWrites", "checklist": data["checklist"][:1]}
+        self.assertEqual(self.status("setup_update", done, setup_state="ready")["data"], {
+            "project_name": "P", "cloud_id": "c", "write_mode": "readonly", "active_server_write_mode": "CloudTestWrites"})
+
+    def test_technical_fields_and_paths_of_the_account_stay_out(self):
+        technical = ("CoverPath", "StaticIDs", "CreatedBy", "ModifiedBy", "DateForSorting", "PageRangeNumber",
+                     "AbstractComplexity", "TableOfContentsSourceTextFormat", "CitationKeyUpdateType")
+        kept = {"Rating": "4", "CreatedOn": "2026-01-02", "ModifiedOn": "2026-01-03", "CustomField1": "x", "PageRange": "1-2",
+                "HasLabel1": "true", "ShortTitleUpdateType": "1"}
+        fields = {**dict.fromkeys(technical, "x"), "HasLabel2": "false", **kept}
+        data = self.reply("get_reference_detail", {"outcome": "success"}, {"id": ID, "fields": fields})["structuredContent"]["data"]
+        self.assertEqual(data["fields"], kept)
+        compared = self.reply("compare_write_state", {"outcome": "success", "comparison_kind": "exact"}, {
+            "state": "ok", "comparison_kind": "exact", "safety_plan_id": "p", "snapshot_file": "C:\\x"}, reading=False)
+        self.assertEqual(compared["structuredContent"], {"control": {"outcome": "success", "comparison_kind": "exact"}, "data": {"state": "ok"}})
+        synced = self.status("sync_index", {"index_path": "C:\\x", "snapshot_sha256": "0", "index_schema_version": 5, "reference_count": 3})
+        self.assertEqual(synced["data"], {"reference_count": 3})
+
     def test_failures_stay_complete(self):
         for outcome in ("failed-or-unknown", "rejected-before-mutation", "rejected-before-publication"):
             control = {"outcome": outcome, **dict.fromkeys(TRACE, "x")}
@@ -145,10 +224,12 @@ class Server(unittest.IsolatedAsyncioTestCase):
         self.fixture.start(responder)
         async with Client(create_server(self.fixture.config)) as client:
             status = await client.call_tool("bridge_status", {})
+            full = await client.call_tool("bridge_status", {"verbose": True})
             listed = await client.call_tool("list_references", {})
             field = await client.call_tool("get_field", {"reference_id": listed.structured_content["data"]["references"][0]["id"], "field": "Title"})
             failed = await client.call_tool("get_field", {"reference_id": "x", "field": "Title"})
-        self.assertLessEqual({"request_id", "session", "adapter_code"}, set(status.structured_content["control"]))
+        self.assertFalse({"request_id", "session", "adapter_code"} & set(status.structured_content["control"]))
+        self.assertLessEqual({"request_id", "session", "adapter_code"}, set(full.structured_content["control"]))
         self.assertEqual(status.structured_content["control"]["confirmation"], "off")
         for reply in (listed, field):
             self.assertFalse(TRACE & set(reply.structured_content["control"]))
@@ -163,13 +244,13 @@ class Server(unittest.IsolatedAsyncioTestCase):
     async def test_schemas_come_one_at_a_time(self):
         async with Client(create_server(self.fixture.config, toolsets="write", write_mode="CloudOriginalWrites")) as client:
             overview = (await client.call_tool("describe_write_schemas", {})).structured_content["data"]
-            self.assertLess(size(overview), 3_500)
+            self.assertLess(size(overview), 2_700)
             self.assertIn("run_pdf_import_batch", overview["valid_operations"])
             for operation in overview["valid_operations"]:
                 with self.subTest(operation=operation):
                     one = await client.call_tool("describe_write_schemas", {"operation": operation})
                     self.assertFalse(one.is_error)
-                    self.assertLess(size(one.structured_content["data"]), 6_000)
+                    self.assertLess(size(one.structured_content["data"]), 4_800)
             record = (await client.call_tool("describe_write_schemas", {"operation": "import_record"})).structured_content["data"]
             self.assertIn("überschreiben nichts", record["call"]["description"])
 

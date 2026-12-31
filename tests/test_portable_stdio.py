@@ -254,7 +254,7 @@ class PortableIntegration(unittest.IsolatedAsyncioTestCase):
         )
         async with asyncio.timeout(35):
             async with Client(params) as client:
-                r1 = await client.call_tool('bridge_status', {})
+                r1 = await client.call_tool('bridge_status', {'verbose': True})
                 self.assertFalse(r1.is_error, r1)
                 self.assertEqual(r1.structured_content['control']['session'], c1.session)
                 self.assertNotIn('session_changed', r1.structured_content['control'])
@@ -290,7 +290,7 @@ class PortableIntegration(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(ctrl2['previous_session'], c1.session)
 
                 # Subsequent call on S2 omits session_changed
-                r3 = await client.call_tool('bridge_status', {})
+                r3 = await client.call_tool('bridge_status', {'verbose': True})
                 self.assertFalse(r3.is_error, r3)
                 self.assertEqual(r3.structured_content['control']['session'], s2_token)
                 self.assertNotIn('session_changed', r3.structured_content['control'])

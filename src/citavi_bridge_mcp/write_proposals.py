@@ -1106,14 +1106,12 @@ WRITE_PROPOSAL_SCHEMAS: dict = {
     },
     "citation_key": "Eigener Feldplan nur bei aktiviertem CitationKey in Citavi. Die Bruecke aendert keine Einstellungen.",
     "workflow_notes": (
-        "1) rebaseline_write_state ohne archive_evidence_path erstellt die .ctv6archive-Sicherung automatisch ueber Citavi, prueft sie und meldet job_id und running. Abschluss über bridge_status unter data.rebaseline_job prüfen. "
-        "2) Nach erfolgreichem Neuabgleich gilt der 24h-Archiv-Anker fuer verkettete Plaene und Saves (auch ueber Makro-Neustarts hinweg nach exaktem compare_write_state); Ausnahme: remove-attachment erfordert stets einen frischen, exakten archive_evidence_path. "
-        "3) plan_sha256 ist der SHA-256 des kanonischen <writePlan>-XML-Elements (ohne UTF-8-BOM/XML-Deklaration), NICHT der rohe Datei-SHA-256 auf Disk; immer exakt data.plan_sha256 des Plans uebergeben. "
-        "4) Bei import_record mit existing_id (nur PDF anhaengen) ist fields optional ({} oder weglassen); uebergebene Felder dienen ausschliesslich als lesende Identitaetspruefung (Assertion) und ueberschreiben den Bestand NICHT. "
-        "5) ShortTitle erlaubt maximal 100 UTF-16-Codeeinheiten. Automatischen ShortTitle nach einer Personen- oder Titelaenderung am selben Titel in einem separaten Plan bearbeiten. "
-        "Bei automatischem ShortTitle nach Title und rename-person die Personenverknuepfungen am selben Titel separat aendern. "
-        "Insgesamt hoechstens 50 Feldwerte auch ueber alle Schritte. CitationKey setzt Aktivierung in Citavi und einen eigenen Plan voraus. "
-        "6) Nach clean-rollback-preserved-baseline ist der Plan zurueckgenommen. Nach Fehlerbehebung einen neuen Plan vorbereiten."
+        "1) Nach einem Neuabgleich gilt seine Sicherung 24 Stunden lang für alle Pläne, auch nach einem Neustart und compare_write_state. Nur remove-attachment braucht jedes Mal einen frischen archive_evidence_path. "
+        "2) plan_sha256 immer aus data.plan_sha256 übernehmen, nie aus der Plandatei berechnen. "
+        "3) import_record mit existing_id hängt nur das PDF an. fields sind dann optional, dienen nur zur Prüfung und überschreiben nichts. "
+        "4) ShortTitle hat höchstens 100 UTF-16-Einheiten. Einen automatischen ShortTitle nach einer Änderung von Titel oder Personen in einem eigenen Plan bearbeiten, die Personenverknüpfungen desselben Titels nach Title und rename-person ebenso. "
+        "CitationKey muss in Citavi aktiviert sein und braucht einen eigenen Plan. "
+        "5) Nach clean-rollback-preserved-baseline ist der Plan zurückgenommen: Ursache beheben und neu planen."
     ),
 }
 

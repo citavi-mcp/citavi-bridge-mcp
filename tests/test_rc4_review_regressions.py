@@ -147,7 +147,7 @@ class Rc4ReviewRegressionTests(unittest.IsolatedAsyncioTestCase):
 
             off_st = (await client.call_tool("index_status", {})).structured_content["control"]
             self.assertEqual(off_st["outcome"], "success")
-            self.assertIs(off_st["adapter_read_only"], False)
+            self.assertNotIn("adapter_read_only", off_st)
             self.assertEqual(off_st["write_mode"], "CloudOriginalWrites")
 
         # 2) With active CloudOriginalWrites session (checkbox unchecked -> bridge_writes_enabled=False,
@@ -196,13 +196,13 @@ class Rc4ReviewRegressionTests(unittest.IsolatedAsyncioTestCase):
         th.start()
         try:
             async with Client(host.build_server(conn, kit_id, machine, root=REPO, probe=_alive, toolsets="write")) as client:
-                c1 = (await client.call_tool("bridge_status", {})).structured_content["control"]
+                c1 = (await client.call_tool("bridge_status", {"verbose": True})).structured_content["control"]
                 self.assertEqual(c1["outcome"], "success")
                 self.assertIs(c1["adapter_read_only"], False)
                 self.assertIs(c1["bridge_writes_enabled"], False)
 
                 checkbox_state["checked"] = True
-                c2 = (await client.call_tool("bridge_status", {})).structured_content["control"]
+                c2 = (await client.call_tool("bridge_status", {"verbose": True})).structured_content["control"]
                 self.assertEqual(c2["outcome"], "success")
                 self.assertIs(c2["adapter_read_only"], False)
                 self.assertIs(c2["bridge_writes_enabled"], True)

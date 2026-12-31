@@ -172,15 +172,16 @@ class OperationalRebindAcceptanceTests(unittest.IsolatedAsyncioTestCase):
 
             # 3. setup_status works in operational mode and reports project_name, cloud_id, write_mode
             st = (await client.call_tool("setup_status", {})).structured_content
-            self.assertEqual(st["control"]["outcome"], "success")
-            self.assertIs(st["control"]["setup_mode"], False)
+            self.assertEqual((st["control"]["outcome"], st["control"]["setup_state"]), ("success", "ready"))
             self.assertEqual(st["data"]["project_name"], "CitaviBridgeTest-C5-Matrix")
             self.assertEqual(st["data"]["cloud_id"], WRONG_CID)
             self.assertEqual(st["data"]["write_mode"], "CloudTestWrites")
-            # A status tool keeps the trace values, and verbose adds the checksum of every module.
-            self.assertLessEqual({"session", "write_mode"}, set(st["control"]))
-            self.assertEqual(set(st["control"]["adapter_code"]), {"version", "sha256"})
+            # Only verbose names the trace values and the checksum of every module.
+            self.assertIn("write_mode", st["control"])
+            self.assertFalse({"session", "adapter_code"} & set(st["control"]))
             full = (await client.call_tool("setup_status", {"verbose": True})).structured_content
+            self.assertIn("session", full["control"])
+            self.assertIs(full["control"]["setup_mode"], False)
             self.assertIn("server.py", full["control"]["adapter_code"]["modules"])
 
             # 4. bridge_status detects project-cloud-id-mismatch with BOTH IDs + setup_rebind hint (untrusted name kept in data only)
@@ -308,7 +309,7 @@ class OperationalRebindAcceptanceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(cmp_ok.is_error, cmp_ok.content)
                 self.assertIs(cmp_ok.structured_content["control"]["project_mutated"], False)
                 self.assertIs(cmp_ok.structured_content["control"]["comparison_required"], False)
-                self.assertEqual(cmp_ok.structured_content["data"]["comparison_kind"], self.compare_kind)
+                self.assertEqual(cmp_ok.structured_content["control"]["comparison_kind"], self.compare_kind)
                 self.assertEqual(cmp_ok.structured_content["data"]["state"], "stored-plan-checkpoint-matched")
             finally:
                 t.join(timeout=5)
@@ -739,7 +740,7 @@ class OperationalRebindAcceptanceTests(unittest.IsolatedAsyncioTestCase):
             })).structured_content
             st_core = (await c_core.call_tool("setup_status", {})).structured_content
             self.assertIs(rb_core["control"]["reload_required"], False)
-            self.assertIs(st_core["control"]["reload_required"], False)
+            self.assertNotIn("reload_required", st_core["control"])
         self.assertIn("citavi-bridge", (conn_r2 / "Workspace" / "CLAUDE.md").read_text(encoding="utf-8"))
 
         # P1-2: Deleting machine.json immediately revokes write authorization (never retains cached write mode)
@@ -1098,7 +1099,7 @@ class OperationalRebindAcceptanceTests(unittest.IsolatedAsyncioTestCase):
             })).structured_content
             st_g = (await cg.call_tool("setup_status", {})).structured_content
             self.assertIs(rb_g["control"]["reload_required"], False)
-            self.assertIs(st_g["control"]["reload_required"], False)
+            self.assertNotIn("reload_required", st_g["control"])
 
         # 15. P1-6: Replacing audit.ndjson (both regular file AND directory) raises BridgeError('audit-log-replaced')
         srv_aud = host.build_server(conn, root=REPO, probe=_alive, toolsets="core")

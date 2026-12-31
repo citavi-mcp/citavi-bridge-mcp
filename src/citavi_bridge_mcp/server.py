@@ -74,7 +74,7 @@ _PDF_KEYS = sorted(_PDF_ITEM["properties"])
 _PDF_BATCH = {
     "operation": "run_pdf_import_batch",
     "min_items": 1, "max_items": 10,
-    "item_schema": _PDF_ITEM, "allowed_item_keys": _PDF_KEYS,
+    "item_schema": _PDF_ITEM,
     "conditions": [
         "Je Eintrag eigener Plan und Speichervorgang. Der Batch vergibt die Plannamen selbst. name ist unzulässig.",
         "Neue Titel benötigen fields.Title. Thesis und NewspaperArticle sind auch für neue Titel zulässig.",
@@ -234,7 +234,8 @@ _TOOL_ARG_SPECS: dict[str, dict[str, tuple[str, bool]]] = {
     },
     # pdf
     "list_attachments": {
-        "reference_id": ("str", True),
+        "reference_id": ("str|none", False),
+        "reference_ids": ("str_list|none", False),
         "allow_linked": ("bool", False),
     },
     "export_attachment": {
@@ -669,17 +670,41 @@ def _argument_error(spec: dict[str, tuple[str, bool]], args) -> str | None:
     return None
 
 
-# Trace values for support. In a successful answer they only cost tokens. The status tools and every failure still name them.
+# Trace values for support. In a successful answer they only cost tokens. verbose=true and every failure still name them.
 # Writing tools keep the session and the request number, because an undo can need them.
 _TRACE = ("attempt_id", "adapter_code")
-_READ_TRACE = (*_TRACE, "request_id", "session", "write_mode", "index_snapshot_sha256")
+_READ_TRACE = (*_TRACE, "request_id", "session", "write_mode", "index_snapshot_sha256",
+               # readScope, index_stale and index_age_seconds already say this.
+               "data_freshness", "index_indexed_utc", "index_stale_warning")
 _EMPTY = (None, "", [], {})
-_STATUS_TOOLS = ("bridge_status", "index_status", "setup_status")
+_STATUS_TOOLS = ("bridge_status", "index_status", "sync_index", "setup_status", "setup_update")
+# A status answer names what the next step needs and whatever is unusual. These values say that all is well, so only
+# verbose=true repeats them. Any other value stays, also one this table does not know.
+_STATUS_USUAL = {
+    "adapter_read_only": False, "pdf_read_gate_available": True, "sdk_dirty": False, "sdk_dirty_is_save_confirmation": False,
+    "permanent_save_blocked": False, "initial_plan_binding": False, "archive_anchor_valid": True, "safety_missing": False,
+    "save_status": "unverified", "project_may_contain_changes": False, "write_block_reason": "write-checkbox-disabled",
+    "last_checkbox_reset_reason": "startup", "citavi_version_tested": True, "setup_mode": False, "reload_recommended": False,
+    "reload_required": False, "path_length_ok": True, "uv_detected": True, "index_present": True, "index_schema_current": True,
+}
+_STATUS_TRACE = ("attempt_id", "adapter_code", "request_id", "session", "index_snapshot_sha256", "readScope", "data_freshness",
+                 "safety_plan_id", "active_plan_id", "last_safety_reason", "index_indexed_utc")
+_INDEX_DETAILS = ("index_stale_warning", "index_schema_version", "index_expected_schema_version")
+_STATUS_DATA = {"bridge_status": ("cloud_id", "citavi_version"), "index_status": ("index_path", "snapshot_sha256"),
+                "sync_index": ("index_path", "snapshot_sha256", "index_schema_current", *_INDEX_DETAILS),
+                "setup": ("connection_dir", "kit_id", "macro_path", "supported_write_modes")}
 # What apply_write_plan reports for the step that follows. make_change takes that step itself.
 _APPLY_DETAILS = frozenset({
     "plan_journal", "checkpoint_file", "sdk_save_during_apply", "sdk_upload_save_count", "upload_outcome", "requires_final_save",
     "diff_verified", "highlight_diff_verified", "verification_scope", "verification_warnings", "apply_outcome", "next_action", "saved",
 })
+
+
+# How Citavi stores a title, not what the person entered. CoverPath and the two names would also reveal the Windows account.
+_TECHNICAL_FIELD = re.compile(r"CoverPath|StaticIDs|CreatedBy|ModifiedBy|DateForSorting|PageRangeNumber"
+                              r"|[A-Za-z]*(?:Complexity|SourceTextFormat|UpdateType)")
+# Set by the person in Citavi: the red and the blue label, and a short title kept by hand. Every other title says the opposite.
+_USUAL_FIELD = {"HasLabel1": "false", "HasLabel2": "false", "ShortTitleUpdateType": "0"}
 
 
 def _without_empty(value, record: bool):
@@ -697,10 +722,14 @@ def _without_repeats(name: str, data: dict) -> dict:
     if name == "get_reference_detail" and isinstance(data.get("fields"), dict):
         said = {key.replace("_", ""): value for key, value in data.items() if isinstance(value, str)}
         said["placeofpublication"] = data.get("place")
-        fields = {key: value for key, value in data["fields"].items() if said.get(key.lower()) != value}
+        fields = {key: value for key, value in data["fields"].items()
+                  if said.get(key.lower()) != value
+                  and (value != _USUAL_FIELD[key] if key in _USUAL_FIELD else not _TECHNICAL_FIELD.fullmatch(key))}
         # The index fills an empty year or note from another field. The answer must not pass that off as the field itself.
         from_other = [key for key in ("Year", "Notes") if said.get(key.lower()) and not data["fields"].get(key)]
         return {**data, "fields": fields, "empty_fields": from_other}
+    if name == "compare_write_state":
+        return {key: value for key, value in data.items() if key not in ("comparison_kind", "safety_plan_id", "snapshot_file")}
     if name == "semantic_search":
         return {**data, "matches": [{key: value for key, value in row.items()
                                      if not (key == "snippet" and value == row.get("title")
@@ -709,15 +738,45 @@ def _without_repeats(name: str, data: dict) -> dict:
     return data
 
 
+def _short_status(name: str, payload: dict) -> dict:
+    control, data = payload["control"], payload["data"]
+    setup = name.startswith("setup_")
+    if control.get("comparison_required") or control.get("permanent_save_blocked") or setup and control.get("setup_state") != "ready":
+        return payload  # Something has to be settled first. Every value can help with that.
+    drop = {key for key, usual in _STATUS_USUAL.items() if type(control.get(key)) is type(usual) and control[key] == usual}
+    drop.update(key for key in _STATUS_TRACE if not (key == "session" and control.get("session_changed")))
+    if control.get("index_schema_current") is True:
+        drop.update(_INDEX_DETAILS)  # index_stale and index_age_seconds say the same.
+    if control.get("bridge_release") == control.get("adapter_release"):
+        drop.update(("bridge_release", "adapter_release"))
+    drop.update(key for key in ("bridge_writes_enabled", "write_checkbox") if control.get(key) is control.get("write_selected"))
+    details = _STATUS_DATA["setup" if setup else name]
+    data = {key: value for key, value in data.items()
+            if key not in details or key == "citavi_version" and control.get("citavi_version_tested") is not True}
+    if data.get("active_server_write_mode") == data.get("write_mode"):
+        data.pop("active_server_write_mode", None)
+    if "checklist" in data:
+        data["checklist"] = [{"step": step["step"], "action": step["action"]} for step in data["checklist"] if not step["done"]]
+        if not data["checklist"]:
+            del data["checklist"]
+    return {"control": {key: value for key, value in control.items() if key not in drop}, "data": data}
+
+
 def _slim_reply(name: str, reply: dict, reading: bool) -> None:
     payload = reply.get("structuredContent")
     if not payload or payload["control"].get("outcome") != "success":
         return
+    if name in _STATUS_TOOLS:
+        payload = _short_status(name, payload)
+        reply["structuredContent"] = payload
+        reply["content"] = [{"type": "text", "text": _compact_json(payload)}]
+        return
     trace, data = (_READ_TRACE if reading else _TRACE), payload["data"]
     if payload["control"].get("session_changed"):
         trace = _TRACE  # The new session is news, not a trace value.
+    data = _without_repeats(name, data)
     payload = {"control": {key: value for key, value in payload["control"].items() if key not in trace},
-               "data": _without_empty(_without_repeats(name, data), name == "get_reference_detail") if reading else data}
+               "data": _without_empty(data, name == "get_reference_detail") if reading else data}
     reply["structuredContent"] = payload
     reply["content"] = [{"type": "text", "text": _compact_json(payload)}]
 
@@ -830,7 +889,8 @@ def create_server(
         reply = await call_next(ctx)
         if ctx.method == "tools/call" and isinstance(ctx.params, dict) and isinstance(reply, dict):
             name = ctx.params.get("name")
-            if name in registered_specs and name not in _STATUS_TOOLS:
+            arguments = ctx.params.get("arguments")
+            if name in registered_specs and not (isinstance(arguments, dict) and arguments.get("verbose") is True):
                 _slim_reply(name, reply, name in reading_tools)
         return reply
 
@@ -1272,7 +1332,7 @@ def create_server(
 
     @register("bridge_status")
     async def bridge_status(verbose: StrictBool = False) -> CallToolResult:
-        """Zuerst bridge_status aufrufen: Status, Titelzahl, Freigaben und Indexalter des Citavi-Projekts. Ein laufender Neuabgleich steht unter data.rebaseline_job: bei running erneut abfragen, erst bei completed und write_ready fortfahren. verbose=true nennt alle Modul-Hashes. Diese Abfrage kann nichts aendern. Bei failed-or-unknown nicht wiederholen, sondern die Person informieren."""
+        """Zuerst bridge_status aufrufen: Status, Titelzahl, Freigaben und Indexalter des Citavi-Projekts. Ein laufender Neuabgleich steht unter data.rebaseline_job: bei running erneut abfragen, erst bei completed und write_ready fortfahren. Genannt wird nur Nötiges und Ungewöhnliches, verbose=true nennt alles. Diese Abfrage kann nichts aendern. Bei failed-or-unknown nicht wiederholen, sondern die Person informieren."""
         return await call("bridge_status", include_module_hashes=verbose)
 
     @register("list_references")
@@ -1373,7 +1433,7 @@ def create_server(
 
         @register("get_reference_detail")
         async def get_reference_detail(reference_id: StrictStr) -> CallToolResult:
-            """Liest alle Angaben und Wissenselemente eines Titels aus dem lokalen Index, auch offline. fields nennt nur die übrigen Citavi-Felder."""
+            """Liest alle Angaben und Wissenselemente eines Titels aus dem lokalen Index, auch offline. fields nennt nur die übrigen Citavi-Felder, ohne technische."""
             return await call_offline(lambda: _get_index().get_reference_detail(reference_id))
 
         @register("list_project_entities")
@@ -1614,11 +1674,12 @@ def create_server(
 
         @register("list_attachments")
         async def list_attachments(
-            reference_id: StrictStr,
+            reference_id: StrictStr | None = None,
+            reference_ids: list[StrictStr] | None = None,
             allow_linked: StrictBool = False,
         ) -> CallToolResult:
-            """Listet Anhaenge (PDFs, Dateien, URLs) eines Titels inkl. Speicherort und Cache-Status ueber bruecke-10.1. Bei Beitraegen werden zusaetzlich die Anhaenge des Elternwerks unter parent_attachments ausgegeben."""
-            return await call("list_attachments", reference_id=reference_id, allow_linked=allow_linked)
+            """Listet Anhänge (PDFs, Dateien, URLs) mit Speicherort und Cache-Status, bei Beiträgen auch die des Elternwerks (parent_attachments). Für mehrere Titel einen einzigen Aufruf mit reference_ids (bis 50) statt reference_id: data.titles, im Projekt fehlende Titel unter data.failed, bei Zeitablauf offene IDs unter data.not_checked."""
+            return await call("list_attachments", reference_id=reference_id, reference_ids=reference_ids, allow_linked=allow_linked)
 
         @register("export_attachment", tool_annotations=local_artifacts)
         async def export_attachment(
@@ -2503,7 +2564,7 @@ def create_server(
         async def describe_write_schemas(
             operation: StrictStr | None = None,
         ) -> CallToolResult:
-            """Ohne operation: gültige Schreiboperationen, bearbeitbare Felder und Hinweise zum Ablauf. Mit operation: Aufruf, Schema und Beispiel dieser einen Operation."""
+            """Ohne operation: gültige Schreiboperationen, bearbeitbare Felder und Hinweise zum Ablauf. Mit operation: Aufruf oder Beispiel, Schema und Regeln dieser einen Operation."""
             tool = FOLDED_TOOLS.get(operation_key(operation)) if operation is not None else None
             call = {"call": await _arguments_schema(tool)} if tool else {}
 
@@ -2536,11 +2597,10 @@ def create_server(
                     if resolved_op in WRITE_PROPOSAL_SCHEMAS["limits"]:
                         data["limits"] = WRITE_PROPOSAL_SCHEMAS["limits"][resolved_op]
                     wanted = ()
-                    if resolved_op in ("apply-batch", "composite-plan", "change-reference-type"):
+                    if resolved_op in ("apply-batch", "composite-plan"):
                         wanted += ("editable_fields", "citation_key")
-                    if resolved_op in ("import-record", _PDF_BATCH["operation"], "composite-plan", "change-reference-type"):
-                        wanted += ("import_reference_types", "new_reference_types", "attachment_only_reference_types",
-                                   "import_record_fields")
+                    if resolved_op in ("import-record", _PDF_BATCH["operation"], "composite-plan"):
+                        wanted += ("new_reference_types", "attachment_only_reference_types", "import_record_fields")
                     data.update({key: WRITE_PROPOSAL_SCHEMAS[key] for key in wanted})
                     if resolved_op == "import-record":
                         data["epub"] = {"operation": "attach_epub", "existing_only": True,
@@ -2548,11 +2608,16 @@ def create_server(
                                         "optional": ["notes", "name"]}
                     if resolved_op in workflows:
                         data.update(workflows[resolved_op])
-                    if resolved_op in examples:
+                    if "item_schema" in data:
+                        # new_reference_types and attachment_only_reference_types already list the types.
+                        item = _slim_schema(data["item_schema"])
+                        kind = {key: value for key, value in item["properties"]["reference_type"].items() if key != "enum"}
+                        data["item_schema"] = {**item, "properties": {**item["properties"], "reference_type": kind}}
+                    if resolved_op in examples and not call:  # The call needs no XML.
                         data["example_proposal_xml"] = examples[resolved_op]
                     if resolved_op == "composite-plan":
                         data["composite_plan_steps"] = comp_steps
-                    elif resolved_op in comp_steps:
+                    elif resolved_op in comp_steps and "example" not in data:
                         data["composite_step_schema"] = comp_steps[resolved_op]
                 else:
                     data = {"valid_operations": valid_ops, "next_step": "Schema mit operation=<Name> einzeln abrufen.",
@@ -2913,7 +2978,7 @@ def create_server(
 
         @register("setup_status", tool_annotations=annotations)
         async def setup_status(verbose: StrictBool = False) -> CallToolResult:
-            """Zeigt den Stand der Einrichtung, die Projektbindung (project_name, cloud_id, write_mode, Verbindungsordner und aktive Toolsets) und den nächsten Schritt. Mit verbose=true mit allen Modul-Hashes."""
+            """Zeigt den Stand der Einrichtung, die Projektbindung (project_name, cloud_id, write_mode, aktive Toolsets) und den nächsten Schritt. Mit verbose=true auch, was in Ordnung ist, Ordner und Modul-Hashes."""
             return _setup_answer(await asyncio.to_thread(lambda: setup_controller.status(verbose=verbose)))
 
         @register("setup_initialize", tool_annotations=local_artifacts)

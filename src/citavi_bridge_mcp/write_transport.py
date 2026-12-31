@@ -1064,10 +1064,33 @@ class PlanWriteTransport:
     def _prune_old_session_plans(self, *, keep_latest: int = 8, keep_path: Path | None = None) -> int:
         """Nonfatally prune old bridge-owned <writePlan> XML artifacts in output_root beyond keep_latest.
 
-        Enforces exact_confined (checking Windows reparse points/junctions), parses exact XML root tag
-        (<writePlan>) with projectKey/projectPath binding verification, and re-verifies file identity
-        (st_ino, st_size, st_mtime_ns) immediately before unlink(). Never deletes unrelated XMLs.
+        Enforces exact_confined (checking Windows reparse points/junctions), checks the root tag (<writePlan>) and its
+        projectKey/projectPath binding, and re-verifies file identity (st_ino, st_size, st_mtime_ns) immediately before
+        unlink(). Never deletes unrelated XMLs. This runs after every plan and a plan holds the whole project, so only the
+        start and the end of each file are read. A file that is about to be deleted is read completely first.
         """
+        limit = 64 * 1024 * 1024
+
+        def bound(root: ET.Element) -> bool:
+            return (root.tag == "writePlan" and root.get("projectKey") == self.config.project_key
+                    and self.config.same_project(root.get("projectPath", "")))
+
+        def complete_plan(path: Path, size: int) -> bool:
+            """A broken file must not take the place of a complete plan among the kept ones."""
+            if size > limit:
+                return False
+            with path.open("rb") as handle:
+                head = handle.read(1 << 16)
+                handle.seek(max(0, size - 64))
+                tail = handle.read(64).rstrip()
+            if b"\x00" in head or b"<!DOCTYPE" in head.upper() or b"<!ENTITY" in head.upper():
+                return False
+            if not tail.endswith((b"</writePlan>", b"/>")):
+                return False
+            parser = ET.XMLPullParser(events=("start",))
+            parser.feed(head)
+            return bound(next(parser.read_events())[1])
+
         try:
             out_dir = self.config.output_root
             if not out_dir.is_dir() or out_dir.is_symlink():
@@ -1084,18 +1107,11 @@ class PlanWriteTransport:
                     st = safe_entry.lstat()
                     if not stat.S_ISREG(st.st_mode):
                         continue
-                    raw = read_bytes(safe_entry, 64 * 1024 * 1024)
-                    root = xml(raw, 64 * 1024 * 1024)
-                    if root.tag != "writePlan":
-                        continue
-                    if (
-                        root.get("projectKey") != self.config.project_key
-                        or not self.config.same_project(root.get("projectPath", ""))
-                    ):
+                    if not complete_plan(safe_entry, st.st_size):
                         continue
                     ident = (st.st_ino, st.st_size, st.st_mtime_ns)
                     candidates.append((st.st_mtime_ns, safe_entry, ident))
-                except (BridgeError, OSError):
+                except (BridgeError, OSError, ET.ParseError, StopIteration):
                     continue
             candidates.sort(key=lambda item: item[0], reverse=True)
             allowed_others = max(0, keep_latest - (1 if keep_path is not None else 0))
@@ -1103,6 +1119,8 @@ class PlanWriteTransport:
             for _, old_path, expected_ident in candidates[allowed_others:]:
                 try:
                     rechecked = exact_confined(old_path, (out_dir,))
+                    if not bound(xml(read_bytes(rechecked, limit), limit)):
+                        continue
                     cur_st = rechecked.lstat()
                     if (cur_st.st_ino, cur_st.st_size, cur_st.st_mtime_ns) != expected_ident:
                         continue

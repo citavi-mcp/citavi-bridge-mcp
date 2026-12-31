@@ -7,18 +7,25 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import time
 import uuid
 import xml.etree.ElementTree as ET
 import zipfile
 import io
 
-from .client import FileClient
+from .client import FileClient, _require_uuid
 from .execution import Execution, current_execution
 from .hints import hint_for_code
 from .index import build_index_from_snapshot, missing_index
 from .write_proposals import (build_assign_categories_batch_proposal, build_create_categories_proposal,
                               build_undo_proposal)
 from .safety import BridgeError, confined, format_error_envelope, publish_new, read_bytes, strict_json, xml
+
+
+MAX_ATTACHMENT_TITLES = 50
+ATTACHMENT_SECONDS = 60  # Clients give up on an answer after a few minutes.
+# How the bridge answers for a title the open project does not have. It has no code of its own for that.
+UNKNOWN_TITLE = "Titel-ID nicht im gebundenen Projekt: "
 
 
 def write_guidance(control, read_only, missing=False):
@@ -570,7 +577,44 @@ class Tools:
             "data": artifact,
         }
 
-    def list_attachments(self, reference_id: str, allow_linked: bool = False):
+    def list_attachments(self, reference_id: str | None = None, allow_linked: bool = False, reference_ids: list[str] | None = None):
+        if reference_ids is None:
+            if reference_id is None:
+                raise BridgeError("missing-tool-arguments")
+            return self._attachments_of(reference_id, allow_linked)
+        if reference_id is not None or not 1 <= len(reference_ids) <= MAX_ATTACHMENT_TITLES:
+            raise BridgeError("invalid-reference-ids")
+        # Every ID is checked before the first request, so a typing error does not cost the whole list.
+        wanted = [_require_uuid(value, "invalid-reference-ids") for value in reference_ids]
+        if len(set(wanted)) != len(wanted):
+            raise BridgeError("duplicate-reference-id")
+        titles, failed, started = [], [], time.monotonic()
+        for done, value in enumerate(wanted):
+            if done and time.monotonic() - started > ATTACHMENT_SECONDS:
+                wanted = wanted[done:]
+                break
+            try:
+                reply = self._attachments_of(value, allow_linked)
+            except BridgeError as exc:
+                # Only a missing title concerns this title alone. A closed project or a lost permission ends the whole call.
+                error = exc.details.get("bridge_error", "")
+                if exc.code != "bridge-reported-failure" or not error.startswith(UNKNOWN_TITLE):
+                    exc.details["reference_id"] = value
+                    raise
+                failed.append({"reference_id": value, "bridge_error": error})
+                continue
+            titles.append(reply["data"])
+        else:
+            wanted = []
+        data: dict = {"titles": titles}
+        if failed:
+            data["failed"] = failed
+        if wanted:
+            data["not_checked"] = wanted
+        return {"control": self._control({}, session=self.config.session, count=sum(len(item["attachments"]) for item in titles)),
+                "data": data}
+
+    def _attachments_of(self, reference_id: str, allow_linked: bool):
         result, context = self.client.list_attachments(reference_id, allow_linked=allow_linked)
 
         def _parse_att(node):
